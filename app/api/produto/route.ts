@@ -2,7 +2,8 @@ import { createSupabaseAdmin } from '../../lib/supabase-admin'
 import { exigirPermissao, temPermissao, usuarioLogado } from '../../lib/exigirPermissao'
 
 export async function DELETE(request: Request) {
-  const negado = await exigirPermissao(await usuarioLogado(), 'cadastrar')
+  const user = await usuarioLogado()
+  const negado = await exigirPermissao(user, 'cadastrar')
   if (negado) return negado
 
   const { searchParams } = new URL(request.url)
@@ -10,7 +11,7 @@ export async function DELETE(request: Request) {
   const estoque_id = searchParams.get('estoque_id')
   if (!produto_id || !estoque_id) return Response.json({ erro: 'produto_id e estoque_id obrigatórios' }, { status: 400 })
 
-  const supabase = createSupabaseAdmin()
+  const supabase = createSupabaseAdmin({ usuarioId: user?.id, origem: 'produto' })
 
   // Remove registros dependentes em ordem para evitar violação de foreign key
   const { error: erroVal } = await supabase.from('validades').delete().eq('produto_id', produto_id)
@@ -48,7 +49,7 @@ export async function PATCH(request: Request) {
     return Response.json({ erro: 'Campos obrigatórios ausentes' }, { status: 400 })
   }
 
-  const supabase = createSupabaseAdmin()
+  const supabase = createSupabaseAdmin({ usuarioId: user?.id, origem: 'produto' })
 
   const produtoUpdate: Record<string, unknown> = { nome: nome.trim(), fornecedor_id, unidade: unidade.trim() }
   if (foto_url !== undefined) produtoUpdate.foto_url = foto_url

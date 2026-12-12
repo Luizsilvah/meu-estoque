@@ -18,7 +18,10 @@ const QUALIDADE = 0.75
  * suportar Canvas/createImageBitmap, devolve o arquivo original sem mudar nada
  * — upload nunca deveria travar por causa da otimização.
  */
-export async function comprimirImagem(file: File): Promise<File> {
+export async function comprimirImagem(
+  file: File,
+  { maxDimensao = MAX_DIMENSAO, qualidade = QUALIDADE }: { maxDimensao?: number; qualidade?: number } = {},
+): Promise<File> {
   if (!file.type.startsWith('image/')) return file
   // SVG não tem o que redimensionar/recomprimir como raster
   if (file.type === 'image/svg+xml') return file
@@ -26,7 +29,7 @@ export async function comprimirImagem(file: File): Promise<File> {
   try {
     const bitmap = await createImageBitmap(file)
     const maiorLado = Math.max(bitmap.width, bitmap.height)
-    const escala = maiorLado > MAX_DIMENSAO ? MAX_DIMENSAO / maiorLado : 1
+    const escala = maiorLado > maxDimensao ? maxDimensao / maiorLado : 1
     const largura = Math.round(bitmap.width * escala)
     const altura = Math.round(bitmap.height * escala)
 
@@ -39,7 +42,7 @@ export async function comprimirImagem(file: File): Promise<File> {
     ctx.drawImage(bitmap, 0, 0, largura, altura)
     bitmap.close?.()
 
-    const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', QUALIDADE))
+    const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', qualidade))
     if (!blob) return file
 
     // Nome fixo (.jpg) — o resultado é sempre JPEG independente do formato
@@ -51,4 +54,9 @@ export async function comprimirImagem(file: File): Promise<File> {
     // etc. — melhor subir o original do que bloquear o usuário.
     return file
   }
+}
+
+/** Foto de produto: aparece pequena nas listas, então 900px já sobra (~100–200 KB). */
+export function comprimirFotoProduto(file: File): Promise<File> {
+  return comprimirImagem(file, { maxDimensao: 900, qualidade: 0.72 })
 }

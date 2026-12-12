@@ -15,7 +15,7 @@ import Toggle from '../components/ui/Toggle'
 import { D } from '@/app/lib/theme'
 import FotoThumb from '@/app/components/FotoThumb'
 import type { ItemPrevisaoCompra } from '@/app/api/previsao-compras/route'
-import { comprimirImagem } from '@/app/lib/comprimirImagem'
+import { comprimirFotoProduto } from '@/app/lib/comprimirImagem'
 import { buscarEstoque, invalidarEstoqueCache } from '@/app/lib/estoqueCache'
 import ModalLotes, { type LoteAdd, type LoteRemover } from '@/app/components/ModalLotes'
 
@@ -262,7 +262,7 @@ function EstoqueContent() {
     setUploadandoFoto(true)
     setFeedback(null)
     try {
-      const comprimido = await comprimirImagem(file)
+      const comprimido = await comprimirFotoProduto(file)
       const fd = new FormData()
       fd.append('foto', comprimido)
       fd.append('produto_id', editando.produtos.id)
@@ -638,12 +638,14 @@ function EstoqueContent() {
   const qtdPrecisaPedir = dados.filter((i) => i.qtd_atual <= i.qtd_base).length
   // Chips: o "Pedir N" usa o mesmo filtro ?filtro=pedir que já vinha do dashboard
   const irParaFiltro = (f: string | null) => router.replace(f ? `/estoque?filtro=${f}` : '/estoque')
+  const qtdSemFoto = dados.filter((i) => i.produtos && !i.produtos.foto_url).length
   const chips: Chip[] = [
     {
       chave: 'todos', label: 'Todos', ativo: filtroFornecedor === 'Todos' && !filtroUrl,
       onClick: () => { setFiltroFornecedor('Todos'); if (filtroUrl) irParaFiltro(null) },
     },
     { chave: 'pedir', label: `Pedir ${qtdPrecisaPedir}`, ativo: filtroUrl === 'pedir', onClick: () => irParaFiltro(filtroUrl === 'pedir' ? null : 'pedir') },
+    ...(qtdSemFoto > 0 ? [{ chave: 'semfoto', label: `📷 Sem foto ${qtdSemFoto}`, ativo: false, onClick: () => router.push('/estoque/fotos') }] : []),
     ...fornecedoresFiltro.filter((f) => f !== 'Todos').map((f) => ({
       chave: `forn:${f}`, label: f, ativo: filtroFornecedor === f, onClick: () => setFiltroFornecedor(filtroFornecedor === f ? 'Todos' : f),
     })),

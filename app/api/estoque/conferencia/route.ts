@@ -29,7 +29,7 @@ export async function PATCH(request: Request) {
     return Response.json({ erro: `tipo inválido: ${tipo}` }, { status: 400 })
   }
 
-  const admin = createSupabaseAdmin()
+  const admin = createSupabaseAdmin({ usuarioId: user.id, origem: 'conferencia' })
 
   // Validade obrigatória no aumento — entrada ou correção pra cima (mesma
   // regra/mensagens de /api/movimentacao): produto que controla validade tem

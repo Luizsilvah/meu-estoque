@@ -4,8 +4,9 @@
 // supabase/migrations/20261006120000_movimentacao_registrar.sql. Antes, o
 // histórico, o estoque e cada lote eram gravados em chamadas separadas, e uma
 // falha no meio deixava qtd_atual diferente da soma dos lotes.
-import { createSupabaseAdmin } from '@/app/lib/supabase-admin'
+import { createSupabaseAdmin, telaDeOrigem } from '@/app/lib/supabase-admin'
 import { exigirPermissao, usuarioLogado, perfilDe } from '@/app/lib/exigirPermissao'
+import { comIdempotencia, lancamentoRepetido, respostaRepetido } from '@/app/lib/idempotencia'
 
 type ResultadoMovimentacao = { qtd_atual: number; qtd_cozinha: number; qtd_base: number | null }
 type LoteAdd = { data_validade: string; quantidade: number }
@@ -19,6 +20,8 @@ export async function POST(request: Request) {
     local?: 'principal' | 'cozinha'
     lotes_add?: LoteAdd[]
     lotes_remover?: LoteRemover[]
+    /** a pessoa já viu o aviso de lançamento repetido e confirmou */
+    confirmar_repeticao?: boolean
   }
   try {
     body = await request.json()
@@ -26,7 +29,7 @@ export async function POST(request: Request) {
     return Response.json({ erro: 'Body inválido' }, { status: 400 })
   }
 
-  const { produto_id, tipo, quantidade, local, lotes_add, lotes_remover } = body
+  const { produto_id, tipo, quantidade, local, lotes_add, lotes_remover, confirmar_repeticao } = body
 
   // Validação dos campos obrigatórios
   if (!produto_id || !tipo || !quantidade || quantidade <= 0) {
@@ -42,7 +45,21 @@ export async function POST(request: Request) {
   const negado = await exigirPermissao(user, tipo === 'entrada' ? 'movimentacao' : ['movimentacao', 'saida'])
   if (negado) return negado
 
-  const supabase = createSupabaseAdmin()
+  // Mesmo envio não grava duas vezes (ver app/lib/idempotencia.ts)
+  return comIdempotencia(request, 'movimentacao', user.id, async () => {
+
+  const supabase = createSupabaseAdmin({ usuarioId: user.id, origem: telaDeOrigem(request, 'movimentacao') })
+
+  // Mesma pessoa, mesmo produto e mesma quantidade há menos de 3 min: pergunta antes
+  if (!confirmar_repeticao) {
+    const qtdInt = Math.floor(Number(quantidade))
+    const anterior = await lancamentoRepetido({ usuarioId: user.id, produtoId: produto_id, operacao: tipo, quantidade: qtdInt })
+    if (anterior) {
+      const { data: p } = await supabase.from('produtos').select('nome, unidade').eq('id', produto_id).maybeSingle()
+      const nome = p?.nome ?? 'este produto'
+      return respostaRepetido(anterior, `${tipo === 'entrada' ? 'entrada' : 'saída'} de ${qtdInt}${p?.unidade ? ` ${p.unidade}` : ''} de ${nome}`)
+    }
+  }
 
   // Busca o nome amigável do perfil; usa email como fallback
   const perfil = await perfilDe(user)
@@ -122,5 +139,6 @@ export async function POST(request: Request) {
     ok: true,
     qtd_atual: novaQtd,
     qtd_cozinha: novaQtdCozinha,
+  })
   })
 }

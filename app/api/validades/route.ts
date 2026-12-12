@@ -20,7 +20,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const negado = await exigirPermissao(await usuarioLogado(), 'estoque')
+  const user = await usuarioLogado()
+  const negado = await exigirPermissao(user, 'estoque')
   if (negado) return negado
 
   const body = await request.json().catch(() => null)
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
     return Response.json({ erro: 'produto_id e data_validade são obrigatórios' }, { status: 400 })
   }
 
-  const admin = createSupabaseAdmin()
+  const admin = createSupabaseAdmin({ usuarioId: user?.id, origem: 'validades' })
   const { data: produto } = await admin.from('produtos').select('controla_validade').eq('id', produto_id).maybeSingle()
   if (produto?.controla_validade === false) {
     return Response.json({ erro: 'Este produto não controla validade' }, { status: 400 })
@@ -45,14 +46,15 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const negado = await exigirPermissao(await usuarioLogado(), 'estoque')
+  const user = await usuarioLogado()
+  const negado = await exigirPermissao(user, 'estoque')
   if (negado) return negado
 
   const body = await request.json().catch(() => null)
   const { id, quantidade } = body ?? {}
   if (!id) return Response.json({ erro: 'id obrigatório' }, { status: 400 })
 
-  const admin = createSupabaseAdmin()
+  const admin = createSupabaseAdmin({ usuarioId: user?.id, origem: 'validades' })
   const { data, error } = await admin
     .from('validades')
     .update({ quantidade: Math.max(1, Number(quantidade) || 1) })
@@ -65,14 +67,15 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const negado = await exigirPermissao(await usuarioLogado(), 'estoque')
+  const user = await usuarioLogado()
+  const negado = await exigirPermissao(user, 'estoque')
   if (negado) return negado
 
   const { searchParams } = new URL(request.url)
   const id = searchParams.get('id')
   if (!id) return Response.json({ erro: 'id obrigatório' }, { status: 400 })
 
-  const admin = createSupabaseAdmin()
+  const admin = createSupabaseAdmin({ usuarioId: user?.id, origem: 'validades' })
   const { error } = await admin.from('validades').delete().eq('id', id)
   if (error) return Response.json({ erro: error.message }, { status: 500 })
   return Response.json({ ok: true })

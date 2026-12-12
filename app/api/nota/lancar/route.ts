@@ -1,5 +1,7 @@
 import { createSupabaseAdmin } from '../../../lib/supabase-admin'
 import { exigirPermissao, usuarioLogado, perfilDe } from '@/app/lib/exigirPermissao'
+import { comIdempotencia } from '@/app/lib/idempotencia'
+import type { User } from '@supabase/supabase-js'
 
 type LoteInput = { data_validade: string; quantidade: number }
 
@@ -38,6 +40,11 @@ export async function POST(req: Request) {
   if (!user) return Response.json({ erro: 'Não autenticado' }, { status: 401 })
   const negado = await exigirPermissao(user, 'nota')
   if (negado) return negado
+  // Mesmo envio não grava duas vezes (ver app/lib/idempotencia.ts)
+  return comIdempotencia(req, 'nota', user.id, () => lancarNota(req, user))
+}
+
+async function lancarNota(req: Request, user: User) {
 
   let body: Body
   try {
@@ -51,7 +58,7 @@ export async function POST(req: Request) {
     return Response.json({ erro: 'Nenhum item para lançar' }, { status: 400 })
   }
 
-  const admin = createSupabaseAdmin()
+  const admin = createSupabaseAdmin({ usuarioId: user.id, origem: 'nota' })
 
   // Nome amigável para o histórico de movimentações (mesmo padrão de /api/movimentacao)
   const perfil = await perfilDe(user)

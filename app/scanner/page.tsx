@@ -11,6 +11,7 @@ import { invalidarEstoqueCache } from '@/app/lib/estoqueCache'
 import ModalLotes, { type LoteAdd, type LoteRemover } from '@/app/components/ModalLotes'
 import { controlaValidade, type Validade } from '@/app/lib/validades'
 import { FUNCOES, podeAcessar } from '@/app/lib/permissoes'
+import { postLancamento } from '@/app/lib/envioSeguro'
 
 type Produto = {
   produto_id: string
@@ -105,12 +106,7 @@ export default function Scanner() {
       const qtd = Math.floor(Number(quantidade))
       setSalvando(true); setFeedback(null)
       try {
-        const res = await fetch('/api/movimentacao', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ produto_id: prod.produto_id, tipo, quantidade: qtd, lotes_add: [], lotes_remover: [] }),
-        })
-        const json = await res.json()
+        const { res, json } = await postLancamento('/api/movimentacao', { produto_id: prod.produto_id, tipo, quantidade: qtd, lotes_add: [], lotes_remover: [] })
         if (!res.ok || json.erro) { setFeedback({ msg: json.erro ?? 'Erro ao salvar', ok: false }); return }
         invalidarEstoqueCache()
         setProduto((p) => p ? { ...p, qtd_atual: json.qtd_atual ?? p.qtd_atual, qtd_cozinha: json.qtd_cozinha ?? p.qtd_cozinha } : p)
@@ -148,12 +144,7 @@ export default function Scanner() {
     const { produto: prod, tipo, quantidade: qtd } = modalLotes
     setSalvando(true); setFeedback(null)
     try {
-      const res = await fetch('/api/movimentacao', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ produto_id: prod.produto_id, tipo, quantidade: qtd, lotes_add: lotesAdd, lotes_remover: lotesRemover }),
-      })
-      const json = await res.json()
+      const { res, json } = await postLancamento('/api/movimentacao', { produto_id: prod.produto_id, tipo, quantidade: qtd, lotes_add: lotesAdd, lotes_remover: lotesRemover })
       if (!res.ok || json.erro) {
         setFeedback({ msg: json.erro ?? 'Erro ao salvar', ok: false })
         return

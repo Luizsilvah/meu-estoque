@@ -30,6 +30,7 @@ import {
   interpretarLancamento, buscarProdutos, chaveApelido, normalizar,
   type Candidato, type Local, type ProdutoCatalogo, type TipoLancamento,
 } from '@/app/lib/interpretarLancamento'
+import { postLancamento } from '@/app/lib/envioSeguro'
 
 type ItemEstoque = {
   produto_id: string
@@ -447,10 +448,7 @@ export default function LancamentoRapido() {
     // O que foi digitado (cada frase uma vez, na ordem) — só para o histórico.
     const texto = [...new Set(lista.map((i) => i.texto_fonte?.trim()).filter((t): t is string => !!t))].join('\n')
     try {
-      const res = await fetch('/api/lancamento-rapido/lancar', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itens, texto }),
-      })
-      const json = await res.json()
+      const { res, json } = await postLancamento('/api/lancamento-rapido/lancar', { itens, texto })
       if (!res.ok || !Array.isArray(json.resultados)) { setAviso({ msg: json.erro ?? 'Erro ao lançar', ok: false }); return }
       const resultados = json.resultados as { key: string; ok: boolean; erro?: string }[]
       const porKey = new Map(resultados.map((r) => [r.key, r]))

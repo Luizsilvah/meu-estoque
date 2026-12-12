@@ -29,6 +29,7 @@ type Produto = {
 }
 
 import { Validade, formatarDataCurta, badgeValidade, controlaValidade } from '@/app/lib/validades'
+import { postLancamento } from '@/app/lib/envioSeguro'
 
 type Modal = { produto: Produto; tipo: 'entrada' | 'saida'; local: 'principal' | 'cozinha'; validade?: Validade } | null
 // Segundo passo: validades das unidades (entrada) ou lotes de onde sai (saída)
@@ -144,11 +145,7 @@ export default function MovimentacaoTela({
     const { produto, tipo, quantidade: qtd, local } = modalLotes
     setSalvandoLotes(true); setFeedbackLotes(null)
     try {
-      const res = await fetch('/api/movimentacao', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ produto_id: produto.produto_id, tipo, quantidade: qtd, local, lotes_add: lotesAdd, lotes_remover: lotesRemover }),
-      })
-      const json = await res.json()
+      const { res, json } = await postLancamento('/api/movimentacao', { produto_id: produto.produto_id, tipo, quantidade: qtd, local, lotes_add: lotesAdd, lotes_remover: lotesRemover })
       if (!res.ok || json.erro) { setFeedbackLotes({ msg: json.erro ?? 'Erro ao salvar', ok: false }); return }
       invalidarEstoqueCache()
       setItens((prev) => prev.map((item) =>
@@ -202,11 +199,7 @@ export default function MovimentacaoTela({
     if (!controlaValidade(produto.produtos)) {
       setSalvando(true); setFeedback(null)
       try {
-        const res = await fetch('/api/movimentacao', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ produto_id: produto.produto_id, tipo, quantidade: qtd, local, lotes_add: [], lotes_remover: [] }),
-        })
-        const json = await res.json()
+        const { res, json } = await postLancamento('/api/movimentacao', { produto_id: produto.produto_id, tipo, quantidade: qtd, local, lotes_add: [], lotes_remover: [] })
         if (!res.ok || json.erro) { setFeedback({ msg: json.erro ?? 'Erro ao salvar', ok: false }); return }
         invalidarEstoqueCache()
         setItens((prev) => prev.map((item) =>

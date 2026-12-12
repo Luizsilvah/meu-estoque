@@ -29,6 +29,7 @@ type Item = {
 }
 
 import { Validade, diasAteVencer, controlaValidade } from '@/app/lib/validades'
+import { postLancamento } from '@/app/lib/envioSeguro'
 
 export default function Transferencia() {
   return (
@@ -114,11 +115,7 @@ function TransferenciaContent() {
     setTransferindo(true)
     setErroTransf(null)
     try {
-      const res = await fetch('/api/estoque/transferir', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ produto_id: selecionado.produto_id, quantidade: qtd, direction: direcao }),
-      })
-      const json = await res.json()
+      const { res, json } = await postLancamento('/api/estoque/transferir', { produto_id: selecionado.produto_id, quantidade: qtd, direction: direcao })
       if (!res.ok || json.erro) { setErroTransf(json.erro ?? 'Erro ao transferir'); return }
       invalidarEstoqueCache()
       const novaQtdCozinha: number = json.qtd_cozinha

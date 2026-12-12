@@ -23,6 +23,7 @@ const PATHS: Record<string, React.ReactNode> = {
   calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>,
   plus: <><path d="M12 5v14M5 12h14" /></>,
   minus: <><path d="M5 12h14" /></>,
+  undo: <><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></>,
   back: <><path d="m15 6-6 6 6 6" /></>,
   close: <><path d="M6 6l12 12M18 6 6 18" /></>,
   edit: <><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></>,

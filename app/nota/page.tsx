@@ -8,6 +8,7 @@ import Page from '@/app/components/ui/Page'
 import PageHeader from '@/app/components/ui/PageHeader'
 import Card from '@/app/components/ui/Card'
 import Icon from '@/app/components/ui/Icon'
+import { postLancamento } from '@/app/lib/envioSeguro'
 
 type ProdutoEstoque = {
   produto_id: string
@@ -314,12 +315,7 @@ export default function NotaPage() {
     })
 
     try {
-      const res = await fetch('/api/nota/lancar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fornecedor_id, itens: payloadItens }),
-      })
-      const json = await res.json()
+      const { res, json } = await postLancamento('/api/nota/lancar', { fornecedor_id, itens: payloadItens })
       if (!res.ok || json.erro) {
         setErroMsg(json.erro ?? 'Erro ao lançar as entradas.')
         setEtapa('revisao')

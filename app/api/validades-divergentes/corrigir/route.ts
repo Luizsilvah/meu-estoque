@@ -57,7 +57,7 @@ export async function POST(request: Request) {
     return Response.json({ erro: 'Nenhum lote informado' }, { status: 400 })
   }
 
-  const admin = createSupabaseAdmin()
+  const admin = createSupabaseAdmin({ usuarioId: user.id, origem: 'validades' })
   const [{ data: estoque, error: erroEstoque }, { data: lotes, error: erroLotes }] = await Promise.all([
     admin.from('estoque').select('qtd_atual').eq('produto_id', produto_id).maybeSingle(),
     admin.from('validades').select('id, quantidade').eq('produto_id', produto_id),

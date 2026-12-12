@@ -44,7 +44,7 @@ export async function POST(request: Request) {
     if (soma !== qtd_atual) return Response.json({ erro: `Os lotes somam ${soma} mas a quantidade é ${qtd_atual}` }, { status: 400 })
   }
 
-  const supabase = createSupabaseAdmin()
+  const supabase = createSupabaseAdmin({ usuarioId: user.id, origem: 'cadastro' })
 
   // Insere produto
   const { data: produto, error: erroProduto } = await supabase

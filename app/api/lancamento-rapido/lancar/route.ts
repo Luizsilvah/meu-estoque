@@ -19,6 +19,8 @@ import { createSupabaseAdmin } from '@/app/lib/supabase-admin'
 import { FUNCOES, podeAcessar } from '@/app/lib/permissoes'
 import type { ItemLog } from '@/app/lib/lancamentoRapidoLog'
 import { usuarioLogado, perfilDe } from '../../../lib/exigirPermissao'
+import { comIdempotencia } from '../../../lib/idempotencia'
+import type { User } from '@supabase/supabase-js'
 
 type LoteAdd = { data_validade: string; quantidade: number }
 type LoteRemover = { validade_id: string; quantidade: number }
@@ -78,6 +80,11 @@ function lerLotesRemover(v: unknown): LoteRemover[] | string {
 export async function POST(request: Request) {
   const user = await usuarioLogado()
   if (!user) return Response.json({ erro: 'Não autenticado' }, { status: 401 })
+  // Mesmo envio não grava duas vezes (ver app/lib/idempotencia.ts)
+  return comIdempotencia(request, 'lancamento-rapido', user.id, () => lancar(request, user))
+}
+
+async function lancar(request: Request, user: User) {
 
   let body: { itens?: unknown; texto?: unknown }
   try { body = await request.json() } catch {
@@ -87,7 +94,7 @@ export async function POST(request: Request) {
   if (!Array.isArray(itens) || itens.length === 0) return Response.json({ erro: 'Nenhum item para lançar' }, { status: 400 })
   if (itens.length > MAX_ITENS) return Response.json({ erro: `No máximo ${MAX_ITENS} itens por vez` }, { status: 400 })
 
-  const supabase = createSupabaseAdmin()
+  const supabase = createSupabaseAdmin({ usuarioId: user.id, origem: 'lancamento-rapido' })
 
   const perfil = await perfilDe(user)
   const usuarioNome = perfil?.nome ?? user.email?.split('@')[0] ?? null

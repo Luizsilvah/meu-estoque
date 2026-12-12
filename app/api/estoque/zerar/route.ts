@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   if (!user?.email) return Response.json({ erro: 'Não autenticado' }, { status: 401 })
 
   // 2. Perfil admin
-  const adminClient = createSupabaseAdmin()
+  const adminClient = createSupabaseAdmin({ usuarioId: user?.id, origem: 'zerar-estoque' })
   const perfil = await perfilDe(user)
   if (perfil?.perfil !== 'admin') return Response.json({ erro: 'Acesso negado' }, { status: 403 })
 
