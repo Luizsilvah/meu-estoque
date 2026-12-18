@@ -15,7 +15,11 @@ type Resultado = { res: Response; json: any }
 
 // Chave por conteúdo do envio. Some quando o servidor responde de vez
 // (sucesso ou erro de validação); fica enquanto não houve resposta.
-const chaves = new Map<string, string>()
+// Vale só por CHAVE_VALIDADE_MS: um envio igual feito bem depois é um
+// lançamento novo, não o reenvio do que falhou (senão o servidor devolve
+// "já gravado" e a tela mostra sucesso sem gravar nada).
+const CHAVE_VALIDADE_MS = 2 * 60_000
+const chaves = new Map<string, { chave: string; criada: number }>()
 const emAndamento = new Map<string, Promise<Resultado>>()
 
 function novaChave(): string {
@@ -34,8 +38,9 @@ async function enviar(url: string, corpo: string): Promise<Resultado> {
   const andando = emAndamento.get(id)
   if (andando) return andando
 
-  const chave = chaves.get(id) ?? novaChave()
-  chaves.set(id, chave)
+  const guardada = chaves.get(id)
+  const chave = guardada && Date.now() - guardada.criada < CHAVE_VALIDADE_MS ? guardada.chave : novaChave()
+  if (chave !== guardada?.chave) chaves.set(id, { chave, criada: Date.now() })
 
   const promessa = (async (): Promise<Resultado> => {
     const res = await fetch(url, {
