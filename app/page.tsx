@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { FUNCOES, podeAcessar, type Funcao } from './lib/permissoes'
@@ -11,6 +11,7 @@ import { COR, gradiente, tituloSecaoStyle as tituloSecao, visual } from './compo
 
 type Dashboard = {
   vencendo7d: number
+  listaVencendo?: { dias: number }[]
   criticos: number
   comprarQuinta: number
   valorCompraQuinta?: number
@@ -43,6 +44,11 @@ function dataPorExtenso() {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+function assinarVisibilidade(avisar: () => void) {
+  document.addEventListener('visibilitychange', avisar)
+  return () => document.removeEventListener('visibilitychange', avisar)
+}
+
 export default function Home() {
   const router = useRouter()
   const [dados, setDados] = useState<Dashboard | null>(null)
@@ -51,6 +57,10 @@ export default function Home() {
   const [permissoes, setPermissoes] = useState<Record<string, boolean>>({})
   const [minhasAcoes, setMinhasAcoes] = useState<MinhaAcao[]>([])
   const [busca, setBusca] = useState('')
+  // A página é pré-renderizada no build: a data precisa ser calculada no navegador,
+  // senão o HTML em cache mostra o dia do deploy.
+  // Também atualiza quando o app volta a ficar visível (PWA aberto de um dia para o outro).
+  const hojeTexto = useSyncExternalStore(assinarVisibilidade, dataPorExtenso, () => '')
   // Contagens (inclusive a de Compras) recarregam quando o app volta a ficar visível
   useRecarregarAoVoltar(() => {
     fetch('/api/dashboard', { cache: 'no-store' })
@@ -103,6 +113,14 @@ export default function Home() {
 
   // ── Precisa de atenção ──
   const totalCompra = (dados?.criticos ?? 0) + (dados?.comprarQuinta ?? 0)
+  // vencendo7d conta lotes já vencidos + os que vencem em até 7 dias
+  const vencidos = (dados?.listaVencendo ?? []).filter((v) => v.dias < 0).length
+  const aVencer = Math.max(0, (dados?.vencendo7d ?? 0) - vencidos)
+  const textoValidades = [
+    vencidos > 0 ? `${vencidos} vencido${vencidos === 1 ? '' : 's'}` : null,
+    aVencer > 0 || vencidos === 0 ? `${aVencer} vencendo em 7 dias` : null,
+    `${dados?.validadesDivergentes ?? 0} divergente${dados?.validadesDivergentes === 1 ? '' : 's'}`,
+  ].filter(Boolean).join(' · ')
   const totalValidades = (dados?.vencendo7d ?? 0) + (dados?.validadesDivergentes ?? 0)
   const mostraCompra = vis['compras-quinta'] && totalCompra > 0
   const mostraValidades = (vis['validades-divergentes'] || vis['estoque']) && totalValidades > 0
@@ -119,7 +137,7 @@ export default function Home() {
         {/* ── TOPO ── */}
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
           <div style={{ minWidth: 0 }}>
-            <p suppressHydrationWarning style={{ color: D.text2, fontSize: 13, margin: 0 }}>{dataPorExtenso()}</p>
+            <p style={{ color: D.text2, fontSize: 13, margin: 0, minHeight: 18 }}>{hojeTexto}</p>
             <h1 style={{ color: D.text, fontSize: 24, fontWeight: 800, letterSpacing: '-0.5px', margin: '2px 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               Olá, {nomeUsuario || '...'}
             </h1>
@@ -171,7 +189,7 @@ export default function Home() {
               {mostraValidades && (
                 <CardAtencao
                   href={hrefValidades} icone="timer" cor={COR.laranja} titulo="Validades" numero={totalValidades}
-                  texto={`${dados?.vencendo7d ?? 0} vencendo em 7 dias · ${dados?.validadesDivergentes ?? 0} divergente${dados?.validadesDivergentes === 1 ? '' : 's'}`}
+                  texto={textoValidades}
                 />
               )}
             </div>
