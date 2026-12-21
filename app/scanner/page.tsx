@@ -7,6 +7,7 @@ import Page from '@/app/components/ui/Page'
 import PageHeader from '@/app/components/ui/PageHeader'
 import Card from '@/app/components/ui/Card'
 import Icon from '@/app/components/ui/Icon'
+import EscolhaLocal, { type Local } from '@/app/components/ui/EscolhaLocal'
 import { invalidarEstoqueCache } from '@/app/lib/estoqueCache'
 import ModalLotes, { type LoteAdd, type LoteRemover } from '@/app/components/ModalLotes'
 import { controlaValidade, type Validade } from '@/app/lib/validades'
@@ -26,9 +27,9 @@ type Produto = {
   controla_validade?: boolean
 }
 
-type Modal = { produto: Produto; tipo: 'entrada' | 'saida' } | null
+type Modal = { produto: Produto; tipo: 'entrada' | 'saida'; local: Local } | null
 // Segundo passo: validades (entrada) ou lotes de onde sai (saída), já com os lotes do produto
-type ModalLotesMov = { produto: Produto; tipo: 'entrada' | 'saida'; quantidade: number; validades: Validade[] } | null
+type ModalLotesMov = { produto: Produto; tipo: 'entrada' | 'saida'; quantidade: number; local: Local; validades: Validade[] } | null
 
 const ENTRADA = '#16A34A'
 const SAIDA   = '#DC2626'
@@ -85,7 +86,9 @@ export default function Scanner() {
 
   function abrirModal(tipo: 'entrada' | 'saida') {
     if (!produto) return
-    setModal({ produto, tipo })
+    // Saída: começa de onde tem estoque (principal, se tiver)
+    const principal = produto.qtd_atual - (produto.qtd_cozinha ?? 0)
+    setModal({ produto, tipo, local: tipo === 'saida' && principal <= 0 && (produto.qtd_cozinha ?? 0) > 0 ? 'cozinha' : 'principal' })
     setQuantidade('')
     setFeedback(null)
   }
@@ -102,11 +105,11 @@ export default function Scanner() {
 
     // Produto que não controla validade: grava direto, sem o passo de lotes.
     if (!controlaValidade(modal.produto)) {
-      const { produto: prod, tipo } = modal
+      const { produto: prod, tipo, local } = modal
       const qtd = Math.floor(Number(quantidade))
       setSalvando(true); setFeedback(null)
       try {
-        const { res, json } = await postLancamento('/api/movimentacao', { produto_id: prod.produto_id, tipo, quantidade: qtd, lotes_add: [], lotes_remover: [] })
+        const { res, json } = await postLancamento('/api/movimentacao', { produto_id: prod.produto_id, tipo, quantidade: qtd, local, lotes_add: [], lotes_remover: [] })
         if (!res.ok || json.erro) { setFeedback({ msg: json.erro ?? 'Erro ao salvar', ok: false }); return }
         invalidarEstoqueCache()
         setProduto((p) => p ? { ...p, qtd_atual: json.qtd_atual ?? p.qtd_atual, qtd_cozinha: json.qtd_cozinha ?? p.qtd_cozinha } : p)
@@ -129,7 +132,7 @@ export default function Scanner() {
         return
       }
       setFeedback(null)
-      setModalLotes({ produto: modal.produto, tipo: modal.tipo, quantidade: Math.floor(Number(quantidade)), validades: json })
+      setModalLotes({ produto: modal.produto, tipo: modal.tipo, quantidade: Math.floor(Number(quantidade)), local: modal.local, validades: json })
       setModal(null)
     } catch {
       setFeedback({ msg: 'Erro de conexão', ok: false })
@@ -141,10 +144,10 @@ export default function Scanner() {
   // Passo 2: grava tudo pela RPC movimentacao_registrar (via /api/movimentacao).
   async function registrar(lotesAdd: LoteAdd[], lotesRemover: LoteRemover[]) {
     if (!modalLotes) return
-    const { produto: prod, tipo, quantidade: qtd } = modalLotes
+    const { produto: prod, tipo, quantidade: qtd, local } = modalLotes
     setSalvando(true); setFeedback(null)
     try {
-      const { res, json } = await postLancamento('/api/movimentacao', { produto_id: prod.produto_id, tipo, quantidade: qtd, lotes_add: lotesAdd, lotes_remover: lotesRemover })
+      const { res, json } = await postLancamento('/api/movimentacao', { produto_id: prod.produto_id, tipo, quantidade: qtd, local, lotes_add: lotesAdd, lotes_remover: lotesRemover })
       if (!res.ok || json.erro) {
         setFeedback({ msg: json.erro ?? 'Erro ao salvar', ok: false })
         return
@@ -162,7 +165,7 @@ export default function Scanner() {
 
   function voltarParaQuantidade() {
     if (!modalLotes) return
-    setModal({ produto: modalLotes.produto, tipo: modalLotes.tipo })
+    setModal({ produto: modalLotes.produto, tipo: modalLotes.tipo, local: modalLotes.local })
     setQuantidade(String(modalLotes.quantidade))
     setFeedback(null)
     setModalLotes(null)
@@ -170,7 +173,9 @@ export default function Scanner() {
 
   const precisaPedir = produto ? produto.qtd_atual < produto.qtd_base : false
   // Scanner só tira do principal: total − cozinha
-  const qtdMaxSaida = modal?.tipo === 'saida' ? modal.produto.qtd_atual - (modal.produto.qtd_cozinha ?? 0) : Infinity
+  const qtdMaxSaida = modal?.tipo === 'saida'
+    ? (modal.local === 'cozinha' ? (modal.produto.qtd_cozinha ?? 0) : modal.produto.qtd_atual - (modal.produto.qtd_cozinha ?? 0))
+    : Infinity
   const qtdSaidaExcedida = modal?.tipo === 'saida' && !!quantidade && Number(quantidade) > qtdMaxSaida
 
   const btnBase: React.CSSProperties = {
@@ -348,6 +353,16 @@ export default function Scanner() {
                 color: D.text, background: D.input, outline: 'none', marginBottom: 16,
                 fontFamily: 'inherit',
               }}
+            />
+
+            <EscolhaLocal
+              valor={modal.local}
+              onChange={(local) => setModal((m) => (m ? { ...m, local } : m))}
+              principal={modal.produto.qtd_atual - (modal.produto.qtd_cozinha ?? 0)}
+              cozinha={modal.produto.qtd_cozinha ?? 0}
+              unidade={modal.produto.unidade}
+              rotulo={modal.tipo === 'entrada' ? 'Onde vai guardar?' : 'De onde está saindo?'}
+              cor={modal.tipo === 'entrada' ? ENTRADA : SAIDA}
             />
 
             {modal.tipo === 'saida' && qtdSaidaExcedida && (

@@ -15,6 +15,7 @@ import SearchBar from '@/app/components/ui/SearchBar'
 import Chips from '@/app/components/ui/Chips'
 import Card, { CARD_THUMB } from '@/app/components/ui/Card'
 import Icon from '@/app/components/ui/Icon'
+import EscolhaLocal from '@/app/components/ui/EscolhaLocal'
 import { buscarEstoque, invalidarEstoqueCache } from '@/app/lib/estoqueCache'
 import ModalLotes, { type LoteAdd, type LoteRemover } from '@/app/components/ModalLotes'
 
@@ -159,7 +160,7 @@ export default function MovimentacaoTela({
           if (Array.isArray(lista)) setValidadesPorProduto((prev) => ({ ...prev, [produto.produto_id]: lista }))
         }
       }
-      setFeedbackLotes({ msg: tipo === 'entrada' ? 'Entrada registrada!' : `Saída de ${qtd} ${produto.produtos?.unidade ?? ''} registrada!`, ok: true })
+      setFeedbackLotes({ msg: tipo === 'entrada' ? `Entrada registrada${local === 'cozinha' ? ' na cozinha' : ' no principal'}!` : `Saída de ${qtd} ${produto.produtos?.unidade ?? ''} registrada!`, ok: true })
       onRegistrado?.({ tipo, produto_id: produto.produto_id, quantidade: qtd, local })
       setTimeout(() => { setModalLotes(null); setFeedbackLotes(null) }, 900)
     } catch (err) {
@@ -205,7 +206,7 @@ export default function MovimentacaoTela({
         setItens((prev) => prev.map((item) =>
           item.id === produto.id ? { ...item, qtd_atual: json.qtd_atual, qtd_cozinha: json.qtd_cozinha ?? item.qtd_cozinha } : item
         ))
-        setFeedback({ msg: tipo === 'entrada' ? 'Entrada registrada!' : `Saída de ${qtd} ${produto.produtos?.unidade ?? ''} registrada!`, ok: true })
+        setFeedback({ msg: tipo === 'entrada' ? `Entrada registrada${local === 'cozinha' ? ' na cozinha' : ' no principal'}!` : `Saída de ${qtd} ${produto.produtos?.unidade ?? ''} registrada!`, ok: true })
         onRegistrado?.({ tipo, produto_id: produto.produto_id, quantidade: qtd, local })
         setTimeout(() => { fecharModal(); setFeedback(null) }, 900)
       } catch (err) {
@@ -484,7 +485,7 @@ export default function MovimentacaoTela({
           unidade={modalLotes.produto.produtos?.unidade ?? 'un'}
           delta={modalLotes.tipo === 'entrada' ? modalLotes.quantidade : -modalLotes.quantidade}
           validades={validadesPorProduto[modalLotes.produto.produto_id] ?? []}
-          titulo={modalLotes.tipo === 'entrada' ? 'Entrada — validade das unidades' : `Saída${modalLotes.local === 'cozinha' ? ' da cozinha' : ''} — de quais lotes?`}
+          titulo={modalLotes.tipo === 'entrada' ? `Entrada${modalLotes.local === 'cozinha' ? ' na cozinha' : ''} — validade das unidades` : `Saída${modalLotes.local === 'cozinha' ? ' da cozinha' : ''} — de quais lotes?`}
           textoConfirmar={modalLotes.tipo === 'entrada' ? 'Registrar entrada' : 'Confirmar saída'}
           corConfirmar={modalLotes.tipo === 'entrada' ? '#10B981' : '#EF4444'}
           salvando={salvandoLotes}
@@ -548,6 +549,18 @@ export default function MovimentacaoTela({
                 +
               </button>
             </div>
+
+            {/* Entrada: escolhe se guarda no principal ou na cozinha */}
+            {modal.tipo === 'entrada' && (
+              <EscolhaLocal
+                valor={modal.local}
+                onChange={(local) => setModal((m) => (m ? { ...m, local } : m))}
+                principal={modal.produto.qtd_atual - (modal.produto.qtd_cozinha ?? 0)}
+                cozinha={modal.produto.qtd_cozinha ?? 0}
+                unidade={modal.produto.produtos?.unidade}
+                cor="#10B981"
+              />
+            )}
 
             {modal.tipo === 'saida' && qtdSaidaExcedida && (
               <p style={{ fontSize: 12, color: '#EF4444', fontWeight: 600, marginBottom: 8, textAlign: 'center' }}>

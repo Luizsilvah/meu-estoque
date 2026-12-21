@@ -7,6 +7,8 @@ import { createClient } from '@supabase/supabase-js'
 export type ContextoHistorico = {
   usuarioId?: string | null
   origem?: string
+  /** Por que mudou (ex.: conferência). Vai em base64 — header só aceita ASCII. */
+  motivo?: string | null
 }
 
 // Cliente com service role — bypassa RLS e pode criar usuários via auth.admin.*
@@ -22,6 +24,8 @@ export function createSupabaseAdmin(contexto?: ContextoHistorico) {
   const headers: Record<string, string> = {}
   if (contexto?.usuarioId) headers['x-fluxio-usuario'] = contexto.usuarioId
   if (contexto?.origem) headers['x-fluxio-origem'] = contexto.origem.replace(/[^a-z0-9-]/gi, '').slice(0, 40)
+  const motivo = contexto?.motivo?.trim().slice(0, 300)
+  if (motivo) headers['x-fluxio-motivo'] = Buffer.from(motivo, 'utf8').toString('base64')
 
   return createClient(url, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },

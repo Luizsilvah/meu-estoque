@@ -9,6 +9,13 @@ import { createSupabaseAdmin } from '@/app/lib/supabase-admin'
 import { exigirPermissao, usuarioLogado, perfilDe } from '@/app/lib/exigirPermissao'
 
 const TIPOS_VALIDOS = new Set(['entrada', 'saida_uso', 'descarte_vencido', 'correcao'])
+// Como o tipo aparece no Histórico, antes do texto que a pessoa escreveu
+const ROTULO_TIPO: Record<string, string> = {
+  entrada: 'Entrada de produto',
+  saida_uso: 'Saída de uso',
+  descarte_vencido: 'Vencido descartado',
+  correcao: 'Correção de contagem',
+}
 
 type LoteAdd = { data_validade: string; quantidade: number }
 type LoteRemover = { validade_id: string; quantidade: number }
@@ -20,7 +27,11 @@ export async function PATCH(request: Request) {
   if (negado) return negado
 
   const body = await request.json().catch(() => null)
-  const { produto_id, nova_qtd_atual, nova_qtd_cozinha, tipo, lotes_add, lotes_remover } = body ?? {}
+  const { produto_id, nova_qtd_atual, nova_qtd_cozinha, tipo, lotes_add, lotes_remover, motivo } = body ?? {}
+  // Texto livre do "por que mudou?" — vai para o Histórico (detalhes.motivo)
+  const justificativa = typeof motivo === 'string' ? motivo.trim().replace(/\s+/g, ' ').slice(0, 200) : ''
+  const motivoHistorico = [tipo ? ROTULO_TIPO[tipo] : (justificativa ? 'Troca de lugar' : ''), justificativa]
+    .filter(Boolean).join(': ') || null
 
   if (!produto_id || nova_qtd_atual == null) {
     return Response.json({ erro: 'produto_id e nova_qtd_atual são obrigatórios' }, { status: 400 })
@@ -29,7 +40,7 @@ export async function PATCH(request: Request) {
     return Response.json({ erro: `tipo inválido: ${tipo}` }, { status: 400 })
   }
 
-  const admin = createSupabaseAdmin({ usuarioId: user.id, origem: 'conferencia' })
+  const admin = createSupabaseAdmin({ usuarioId: user.id, origem: 'conferencia', motivo: motivoHistorico })
 
   // Validade obrigatória no aumento — entrada ou correção pra cima (mesma
   // regra/mensagens de /api/movimentacao): produto que controla validade tem
