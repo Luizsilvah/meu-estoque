@@ -81,8 +81,10 @@ export async function POST(request: Request) {
     }
   }
 
-  // Saída da cozinha também baixa qtd_cozinha; o resto só mexe em qtd_atual
-  const deltaCozinha = tipo === 'saida' && local === 'cozinha' ? -quantidade : 0
+  // Cozinha é parte do total: saída da cozinha baixa qtd_cozinha, entrada na
+  // cozinha soma nela. Sem local (app antigo em cache) = principal.
+  const qtdInteira = Math.floor(Number(quantidade))
+  const deltaCozinha = local === 'cozinha' ? (tipo === 'saida' ? -qtdInteira : qtdInteira) : 0
   const { data: resultado, error } = await supabase
     .rpc('movimentacao_registrar', {
       p_produto_id: produto_id,
