@@ -35,6 +35,8 @@ const VISUAL: Record<string, { icone: string; cor: string; nome?: string; curto?
   'compras-quinta':        { icone: 'cart',      cor: COR.vermelho, curto: 'Compras' },
   'validades-divergentes': { icone: 'timer',     cor: COR.laranja, curto: 'Validades' },
   cadastrar:               { icone: 'plus',      cor: COR.verde },
+  balcao:                  { icone: 'scan',      cor: COR.indigo },
+  'inicio-balcao':         { icone: 'scan',      cor: COR.indigo },
 }
 
 export function visual(f: Funcao) {

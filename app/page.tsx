@@ -74,10 +74,16 @@ export default function Home() {
       .then((json) => {
         if (json.nome) setNomeUsuario(json.nome)
         const admin = json.perfil === 'admin'
+        // Usuário com "Abrir direto no Balcão" ligado começa no Balcão (o voltar de
+        // lá traz ?menu=1 para ver o menu sem ser mandado de volta).
+        if (!admin && json.permissoes?.['inicio-balcao'] === true && !new URLSearchParams(window.location.search).has('menu')) {
+          router.replace('/balcao')
+          return
+        }
         setIsAdmin(admin)
         setPermissoes(admin ? {} : (json.permissoes ?? {}))
       })
-  }, [])
+  }, [router])
 
   function enviarBusca(e: React.FormEvent) {
     e.preventDefault()

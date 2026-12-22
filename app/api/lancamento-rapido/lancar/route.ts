@@ -15,7 +15,7 @@
 // Saída sem lotes escolhidos à mão ("lotes_remover" ausente) usa FEFO calculado
 // aqui com os lotes atuais do banco — assim dois itens do mesmo produto na mesma
 // lista não tentam tirar do mesmo lote já consumido.
-import { createSupabaseAdmin } from '@/app/lib/supabase-admin'
+import { createSupabaseAdmin, telaDeOrigem } from '@/app/lib/supabase-admin'
 import { FUNCOES, podeAcessar } from '@/app/lib/permissoes'
 import type { ItemLog } from '@/app/lib/lancamentoRapidoLog'
 import { usuarioLogado, perfilDe } from '../../../lib/exigirPermissao'
@@ -94,7 +94,8 @@ async function lancar(request: Request, user: User) {
   if (!Array.isArray(itens) || itens.length === 0) return Response.json({ erro: 'Nenhum item para lançar' }, { status: 400 })
   if (itens.length > MAX_ITENS) return Response.json({ erro: `No máximo ${MAX_ITENS} itens por vez` }, { status: 400 })
 
-  const supabase = createSupabaseAdmin({ usuarioId: user.id, origem: 'lancamento-rapido' })
+  // Origem = tela que chamou (lancamento-rapido ou balcao), para o Histórico
+  const supabase = createSupabaseAdmin({ usuarioId: user.id, origem: telaDeOrigem(request, 'lancamento-rapido') })
 
   const perfil = await perfilDe(user)
   const usuarioNome = perfil?.nome ?? user.email?.split('@')[0] ?? null

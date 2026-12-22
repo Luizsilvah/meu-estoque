@@ -71,6 +71,11 @@ export const FUNCOES: Funcao[] = [
   // id antigo mantido para não perder as permissões já salvas; a página agora é
   // /validades (abas Vencendo, Divergentes e Sem validade). /validades-divergentes redireciona.
   { id: 'validades-divergentes', href: '/validades', emoji: '📅', nome: 'Validades', grupo: 'Validades', padrao: false, herdaDe: 'conferencia', descricao: 'Vencendo, divergentes e sem validade' },
+  // Balcão: lista + leitor de código, retirada/transferência/entrada numa tela
+  // só (os botões seguem as permissões de Movimentação, Dar saída e Transferência).
+  { id: 'balcao', href: '/balcao', emoji: '🏪', nome: 'Balcão', grupo: 'Estoque', padrao: false, descricao: 'Bipar e lançar numa tela só' },
+  // Sem botão: liga para o usuário já abrir no Balcão (tela inicial). Desligou, volta ao menu.
+  { id: 'inicio-balcao', href: '/balcao', emoji: '🏪', nome: 'Abrir direto no Balcão', grupo: 'Estoque', padrao: false, foraDoMenu: true, descricao: 'A tela inicial vira o Balcão' },
   // Sem botão no menu: só interruptor na tela de usuários + trava no proxy.
   { id: 'cadastrar', href: '/cadastro', emoji: '➕', nome: 'Cadastro', grupo: 'Estoque', padrao: false, herdaDe: 'estoque', foraDoMenu: true, descricao: 'Cadastrar produtos e fornecedores' },
 ]

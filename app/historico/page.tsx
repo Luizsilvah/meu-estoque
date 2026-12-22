@@ -65,7 +65,7 @@ const PERIODOS: { chave: string; label: string; dias: number | null }[] = [
 
 const NOMES_TELA: Record<string, string> = {
   saida: 'Dar saída', movimentacao: 'Movimentar', transferencia: 'Transferência', conferencia: 'Conferência',
-  nota: 'Nota fiscal', 'lancamento-rapido': 'Lanç. rápido', produto: 'Estoque', estoque: 'Estoque', cadastro: 'Cadastro',
+  nota: 'Nota fiscal', 'lancamento-rapido': 'Lanç. rápido', balcao: 'Balcão', produto: 'Estoque', estoque: 'Estoque', cadastro: 'Cadastro',
   validades: 'Validades', scanner: 'Scanner', 'zerar-estoque': 'Zerar estoque', importado: 'Registro antigo',
   estorno: 'Cancelamento', 'otimizar-fotos': 'Otimizar fotos',
 }
