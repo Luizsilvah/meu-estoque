@@ -35,5 +35,6 @@ jobs:
         env:
           BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          PSQL: docker run --rm -i --network host postgres:17 psql
+          # -v: o psql grava restaurar.sql na pasta do job (não dentro do contêiner)
+          PSQL: docker run --rm -i --network host -v ${{ github.workspace }}:/w -w /w postgres:17 psql
         run: bash scripts/restaurar-produtos.sh bkp/backup-2026-12-22.sql.gz.gpg
