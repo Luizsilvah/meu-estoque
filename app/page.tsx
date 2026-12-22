@@ -40,8 +40,9 @@ const ACOES_RAPIDAS = ['saida', 'movimentacao', 'estoque', 'conferencia']
 const NA_BARRA = ['compras-quinta', 'scanner']
 // Admin: o Balcão faz saída/entrada/transferência, então o Início fica enxuto.
 // Saída, Movimentar, Transferir e Validades continuam no Menu (barra de baixo).
-const RAPIDAS_ADMIN = ['balcao', 'conferencia', 'historico', 'relatorio']
-const MAIS_ADMIN = ['lancamento-rapido', 'nota', 'codigos', 'equipe', 'chat']
+// Para mudar a ordem: troque os ids de lugar (lista em app/lib/permissoes.ts).
+const RAPIDAS_ADMIN = ['movimentacao', 'conferencia', 'historico', 'relatorio']
+const MAIS_ADMIN = ['balcao', 'lancamento-rapido', 'nota', 'codigos', 'equipe', 'chat']
 
 function dataPorExtenso() {
   const s = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace('-feira', '')
