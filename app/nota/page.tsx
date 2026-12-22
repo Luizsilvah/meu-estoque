@@ -19,12 +19,19 @@ type ProdutoEstoque = {
 type Fornecedor = { id: string; nome: string }
 
 type ItemNota = {
+  codigo: string | null
   nome_nota: string
   quantidade: number
   produto_id: string | null
   nome_sistema: string | null
   unidade: string | null
+  valor_unitario: number | null
+  lembrado: boolean
+  preco_atual: number | null
+  preco_atual_data: string | null
 }
+
+type Foto = { id: string; preview: string; base64: string; mediaType: string }
 
 type Lote = { id: string; data: string; qtd: string }
 
@@ -40,6 +47,11 @@ type NovoProduto = {
 type Decisao = 'existente' | 'criar' | 'ignorar' | null
 
 type ItemEditavel = {
+  codigo: string | null
+  preco: string
+  lembrado: boolean
+  preco_atual: number | null
+  preco_atual_data: string | null
   nome_nota: string
   quantidade: number
   produto_id_sel: string | null
@@ -60,6 +72,32 @@ const hojeISO = () => {
   return new Date(agora.getTime() - agora.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
+const reais = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const dataBR = (iso: string) => iso.split('-').reverse().join('/')
+
+// Foto de celular tem 3–5 MB; a Vercel aceita até ~4,5 MB por envio. Reduz pra
+// ~2000 px em JPEG — continua legível para a IA e cabem várias folhas.
+function reduzirImagem(file: File): Promise<{ dataUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      const max = 2000
+      const escala = Math.min(1, max / Math.max(img.width, img.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(img.width * escala)
+      canvas.height = Math.round(img.height * escala)
+      const ctx = canvas.getContext('2d')
+      if (!ctx) { URL.revokeObjectURL(url); reject(new Error('canvas')); return }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+      URL.revokeObjectURL(url)
+      resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.85) })
+    }
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('imagem')) }
+    img.src = url
+  })
+}
+
 const novoLote = (qtd: number | string = ''): Lote => ({
   id: Math.random().toString(36).slice(2),
   data: '',
@@ -72,9 +110,11 @@ export default function NotaPage() {
   const cameraRef = useRef<HTMLInputElement>(null)
 
   const [etapa, setEtapa] = useState<Etapa>('upload')
-  const [imagemPreview, setImagemPreview] = useState<string | null>(null)
-  const [imagemBase64, setImagemBase64] = useState('')
-  const [mediaType, setMediaType] = useState('image/jpeg')
+  const [fotos, setFotos] = useState<Foto[]>([])
+  const [fornecedorCnpj, setFornecedorCnpj] = useState<string | null>(null)
+  const [dataNota, setDataNota] = useState<string | null>(null)
+  const [numeroNota, setNumeroNota] = useState<string | null>(null)
+  const [somentePrecos, setSomentePrecos] = useState(false)
   const [fornecedor, setFornecedor] = useState<string | null>(null)
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([])
   const [fornecedorSel, setFornecedorSel] = useState<string>('')
@@ -82,7 +122,7 @@ export default function NotaPage() {
   const [itens, setItens] = useState<ItemEditavel[]>([])
   const [estoque, setEstoque] = useState<ProdutoEstoque[]>([])
   const [erroMsg, setErroMsg] = useState('')
-  const [resultadoLanc, setResultadoLanc] = useState<{ lancados: number; falhas: { nome: string; erro: string }[] }>({ lancados: 0, falhas: [] })
+  const [resultadoLanc, setResultadoLanc] = useState<{ lancados: number; precos: number; falhas: { nome: string; erro: string }[] }>({ lancados: 0, precos: 0, falhas: [] })
 
   useEffect(() => {
     Promise.all([
@@ -98,33 +138,34 @@ export default function NotaPage() {
   const detectadoNoBanco = fornecedorDetectado !== '' &&
     fornecedores.some((f) => normalizar(f.nome) === normalizar(fornecedorDetectado))
 
-  function lerArquivo(file: File) {
-    if (!file.type.startsWith('image/')) {
+  async function lerArquivos(files: File[]) {
+    const imagens = files.filter((f) => f.type.startsWith('image/'))
+    if (imagens.length === 0) {
       setErroMsg('Selecione um arquivo de imagem.')
       return
     }
     setErroMsg('')
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string
-      setImagemPreview(dataUrl)
-      const [meta, b64] = dataUrl.split(',')
-      const mt = meta.match(/:(.*?);/)?.[1] ?? 'image/jpeg'
-      setMediaType(mt)
-      setImagemBase64(b64)
-      setEtapa('upload')
+    const novas: Foto[] = []
+    for (const file of imagens) {
+      try {
+        const { dataUrl } = await reduzirImagem(file)
+        novas.push({ id: Math.random().toString(36).slice(2), preview: dataUrl, base64: dataUrl.split(',')[1], mediaType: 'image/jpeg' })
+      } catch {
+        setErroMsg('Não consegui abrir uma das fotos.')
+      }
     }
-    reader.readAsDataURL(file)
+    setFotos((prev) => [...prev, ...novas].slice(0, 6))
+    setEtapa('upload')
   }
 
   function onFileChange(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (file) lerArquivo(file)
+    const files = e.target.files ? Array.from(e.target.files) : []
+    if (files.length > 0) lerArquivos(files)
     e.target.value = ''
   }
 
   async function analisarNota() {
-    if (!imagemBase64) return
+    if (fotos.length === 0) return
     setEtapa('analisando')
     setErroMsg('')
 
@@ -132,7 +173,7 @@ export default function NotaPage() {
       const res = await fetch('/api/nota', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imagemBase64, mediaType }),
+        body: JSON.stringify({ imagens: fotos.map((f) => ({ base64: f.base64, mediaType: f.mediaType })) }),
       })
       const json = await res.json()
 
@@ -142,8 +183,11 @@ export default function NotaPage() {
         return
       }
 
-      const resultado = json as { fornecedor: string | null; produtos: ItemNota[] }
+      const resultado = json as { fornecedor: string | null; fornecedor_cnpj: string | null; numero_nota: string | null; data_emissao: string | null; produtos: ItemNota[] }
       setFornecedor(resultado.fornecedor)
+      setFornecedorCnpj(resultado.fornecedor_cnpj)
+      setDataNota(resultado.data_emissao)
+      setNumeroNota(resultado.numero_nota)
       const nomeDetectado = resultado.fornecedor?.trim() ?? ''
       const match = nomeDetectado
         ? fornecedores.find((f) => normalizar(f.nome) === normalizar(nomeDetectado))
@@ -154,6 +198,11 @@ export default function NotaPage() {
         (resultado.produtos ?? []).map((item): ItemEditavel => {
           const quantidade = item.quantidade > 0 ? item.quantidade : 1
           return {
+            codigo: item.codigo ?? null,
+            preco: item.valor_unitario != null ? String(item.valor_unitario) : '',
+            lembrado: !!item.lembrado,
+            preco_atual: item.preco_atual ?? null,
+            preco_atual_data: item.preco_atual_data ?? null,
             nome_nota: item.nome_nota,
             quantidade,
             produto_id_sel: item.produto_id ?? null,
@@ -255,6 +304,11 @@ export default function NotaPage() {
   // validade: true = o que falta é a validade (item fica amarelo).
   function itemValido(it: ItemEditavel): { ok: boolean; msg?: string; validade?: boolean } {
     if (it.decisao === 'ignorar') return { ok: true }
+    if (somentePrecos) {
+      if (it.decisao !== 'existente' || !it.produto_id_sel) return { ok: false, msg: 'Escolha o produto do sistema ou ignore' }
+      if (!(Number(it.preco) > 0)) return { ok: false, msg: 'Preço inválido' }
+      return { ok: true }
+    }
     if (it.decisao === null) return { ok: false, msg: 'Decida: usar produto do sistema, criar ou ignorar' }
     if (it.quantidade <= 0) return { ok: false, msg: 'Quantidade inválida' }
 
@@ -300,6 +354,8 @@ export default function NotaPage() {
       for (const l of i.lotes) porData.set(l.data, (porData.get(l.data) ?? 0) + Number(l.qtd))
       return {
         nome_nota: i.nome_nota,
+        codigo: i.codigo,
+        preco_unitario: i.preco !== '' ? Number(i.preco) : null,
         produto_id: i.decisao === 'existente' ? i.produto_id_sel : null,
         novoProduto: i.decisao === 'criar' && i.novoProduto ? {
           nome: i.nome_nota,
@@ -316,14 +372,20 @@ export default function NotaPage() {
     })
 
     try {
-      const { res, json } = await postLancamento('/api/nota/lancar', { fornecedor_id, itens: payloadItens })
+      const { res, json } = await postLancamento('/api/nota/lancar', {
+        fornecedor_id, itens: payloadItens,
+        fornecedor_cnpj: fornecedorCnpj, data_nota: dataNota, somente_precos: somentePrecos,
+      })
       if (!res.ok || json.erro) {
         setErroMsg(json.erro ?? 'Erro ao lançar as entradas.')
         setEtapa('revisao')
         return
       }
       invalidarEstoqueCache()
-      setResultadoLanc({ lancados: (json.lancados ?? []).length, falhas: json.falhas ?? [] })
+      const precos = somentePrecos
+        ? (json.precos ?? []).filter((p: { atualizado: boolean }) => p.atualizado).length
+        : Number(json.precos_atualizados) || 0
+      setResultadoLanc({ lancados: (json.lancados ?? []).length, precos, falhas: json.falhas ?? [] })
       setEtapa('concluido')
     } catch {
       setErroMsg('Erro de conexão ao lançar as entradas.')
@@ -332,9 +394,10 @@ export default function NotaPage() {
   }
 
   function reiniciar() {
-    setEtapa('upload'); setImagemPreview(null); setImagemBase64('')
+    setEtapa('upload'); setFotos([])
     setItens([]); setFornecedor(null); setFornecedorSel('')
-    setResultadoLanc({ lancados: 0, falhas: [] }); setErroMsg('')
+    setFornecedorCnpj(null); setDataNota(null); setNumeroNota(null); setSomentePrecos(false)
+    setResultadoLanc({ lancados: 0, precos: 0, falhas: [] }); setErroMsg('')
   }
 
   // ── Estilos da tela (tokens do tema: claro e escuro) ─────────────────────────
@@ -375,21 +438,36 @@ export default function NotaPage() {
         <PageHeader titulo="Nota fiscal" subtitulo="Lançar entrada pela foto da nota" />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <button type="button" onClick={() => inputRef.current?.click()}
-            style={{ width: '100%', minHeight: 200, borderRadius: 18, border: `2px dashed ${D.border}`, background: D.card, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 16, fontFamily: 'inherit' }}>
-            {imagemPreview ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={imagemPreview} alt="Nota" style={{ maxHeight: 260, maxWidth: '100%', borderRadius: 12, objectFit: 'contain' }} />
-            ) : (
-              <>
-                <span style={{ width: 64, height: 64, borderRadius: 18, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--accent-bg)', color: 'var(--accent-text)' }}>
-                  <Icon nome="file" size={30} />
-                </span>
-                <span style={{ color: D.text, fontSize: 15, fontWeight: 700 }}>Foto da nota fiscal</span>
-                <span style={{ color: D.text2, fontSize: 13, textAlign: 'center' }}>Toque para escolher uma imagem da galeria</span>
-              </>
-            )}
-          </button>
+          {fotos.length === 0 ? (
+            <button type="button" onClick={() => inputRef.current?.click()}
+              style={{ width: '100%', minHeight: 200, borderRadius: 18, border: `2px dashed ${D.border}`, background: D.card, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 16, fontFamily: 'inherit' }}>
+              <span style={{ width: 64, height: 64, borderRadius: 18, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--accent-bg)', color: 'var(--accent-text)' }}>
+                <Icon nome="file" size={30} />
+              </span>
+              <span style={{ color: D.text, fontSize: 15, fontWeight: 700 }}>Foto da nota fiscal</span>
+              <span style={{ color: D.text2, fontSize: 13, textAlign: 'center' }}>Se a nota tiver mais de uma folha, adicione todas</span>
+            </button>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+              {fotos.map((f, i) => (
+                <div key={f.id} style={{ position: 'relative', borderRadius: 12, overflow: 'hidden', border: `1px solid ${D.border}`, background: D.card, aspectRatio: '3 / 4' }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={f.preview} alt={`Folha ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  <span style={{ position: 'absolute', left: 6, bottom: 6, background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: 11, fontWeight: 700, padding: '2px 6px', borderRadius: 6 }}>Folha {i + 1}</span>
+                  <button onClick={() => setFotos((prev) => prev.filter((x) => x.id !== f.id))} aria-label={`Tirar folha ${i + 1}`}
+                    style={{ position: 'absolute', right: 4, top: 4, width: 32, height: 32, borderRadius: 16, border: 'none', background: 'rgba(0,0,0,0.6)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+                    <Icon nome="close" size={16} />
+                  </button>
+                </div>
+              ))}
+              {fotos.length < 6 && (
+                <button onClick={() => cameraRef.current?.click()}
+                  style={{ borderRadius: 12, border: `2px dashed ${D.border}`, background: D.card, color: 'var(--accent-text)', aspectRatio: '3 / 4', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+                  <Icon nome="plus" size={22} /> Outra folha
+                </button>
+              )}
+            </div>
+          )}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <button onClick={() => cameraRef.current?.click()} style={botao('#6366F1')}>
@@ -401,13 +479,13 @@ export default function NotaPage() {
           </div>
 
           <input ref={cameraRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={onFileChange} />
-          <input ref={inputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={onFileChange} />
+          <input ref={inputRef} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={onFileChange} />
 
           {erroMsg && <p style={{ color: '#EF4444', fontSize: 14, fontWeight: 600, textAlign: 'center', margin: 0 }}>{erroMsg}</p>}
 
-          {imagemPreview && (
+          {fotos.length > 0 && (
             <button onClick={analisarNota} style={botao('#10B981')}>
-              <Icon nome="search" size={20} /> Analisar nota
+              <Icon nome="search" size={20} /> Analisar nota{fotos.length > 1 ? ` (${fotos.length} folhas)` : ''}
             </button>
           )}
         </div>
@@ -423,7 +501,7 @@ export default function NotaPage() {
 
   // ── Concluído ───────────────────────────────────────────────────────────────
   if (etapa === 'concluido') {
-    const { lancados, falhas } = resultadoLanc
+    const { lancados, precos, falhas } = resultadoLanc
     const ok = falhas.length === 0
     return (
       <Page>
@@ -434,8 +512,13 @@ export default function NotaPage() {
               <Icon nome={ok ? 'tick' : 'alert'} size={32} traco={2.6} />
             </span>
             <p style={{ color: D.text, fontWeight: 800, fontSize: 18, margin: '14px 0 0' }}>
-              {lancados} entrada{lancados !== 1 ? 's' : ''} registrada{lancados !== 1 ? 's' : ''}!
+              {lancados > 0 || precos === 0
+                ? `${lancados} entrada${lancados !== 1 ? 's' : ''} registrada${lancados !== 1 ? 's' : ''}!`
+                : `${precos} preço${precos !== 1 ? 's' : ''} atualizado${precos !== 1 ? 's' : ''}!`}
             </p>
+            {lancados > 0 && precos > 0 && (
+              <p style={{ color: D.text2, fontSize: 13, margin: '4px 0 0' }}>{precos} preço{precos !== 1 ? 's' : ''} de custo atualizado{precos !== 1 ? 's' : ''}</p>
+            )}
             {falhas.length > 0 && (
               <div style={{ textAlign: 'left', background: 'rgba(249,115,22,0.08)', border: '1px solid rgba(249,115,22,0.3)', borderRadius: 12, padding: 12, marginTop: 14 }}>
                 <p style={{ color: '#F97316', fontSize: 13, fontWeight: 700, margin: '0 0 4px' }}>
@@ -460,6 +543,7 @@ export default function NotaPage() {
   const pendentes = itens.filter((i) => i.decisao === null).length
   const podeConfirmar = naoIgnorados.length > 0 && validacoes.every((v) => v.ok)
   const semValidadeCompleta = validacoes.filter((v) => v.validade).length
+  const lembrados = itens.filter((i) => i.lembrado).length
   const hoje = hojeISO()
 
   return (
@@ -471,9 +555,23 @@ export default function NotaPage() {
       />
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {imagemPreview && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={imagemPreview} alt="Nota" style={{ width: '100%', maxHeight: 160, objectFit: 'contain', borderRadius: 14, background: D.card, border: `1px solid ${D.border}` }} />
+        {(numeroNota || dataNota) && (
+          <p style={{ color: D.text2, fontSize: 13, margin: 0 }}>
+            {numeroNota ? `Nota nº ${numeroNota}` : 'Nota'}{dataNota ? ` · ${dataBR(dataNota)}` : ''}{lembrados > 0 ? ` · ${lembrados} produto${lembrados !== 1 ? 's' : ''} reconhecido${lembrados !== 1 ? 's' : ''} de notas anteriores` : ''}
+          </p>
+        )}
+
+        {/* O que fazer com a nota */}
+        <div role="radiogroup" aria-label="O que fazer com a nota" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, background: D.card, border: `1px solid ${D.border}`, borderRadius: 14, padding: 5 }}>
+          {[{ v: false, t: 'Dar entrada' }, { v: true, t: 'Só atualizar preços' }].map((o) => (
+            <button key={o.t} role="radio" aria-checked={somentePrecos === o.v} onClick={() => setSomentePrecos(o.v)}
+              style={{ height: 44, borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14, fontWeight: 800, background: somentePrecos === o.v ? '#6366F1' : 'transparent', color: somentePrecos === o.v ? '#fff' : D.text2 }}>
+              {o.t}
+            </button>
+          ))}
+        </div>
+        {somentePrecos && (
+          <p style={{ color: D.text2, fontSize: 13, margin: '-4px 2px 0' }}>Não mexe no estoque. Só troca o preço de custo (se a nota não for mais velha que o preço atual) e aprende os códigos.</p>
         )}
 
         {/* Fornecedor — editável */}
@@ -505,8 +603,11 @@ export default function NotaPage() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <p style={{ color: D.text, fontSize: 15, fontWeight: 800, margin: 0, overflowWrap: 'anywhere' }}>{item.nome_nota}</p>
                   {temProduto && <p style={{ color: D.text2, fontSize: 12, margin: '2px 0 0' }}>{item.decisao === 'criar' ? 'Produto novo' : produtoSel?.produtos?.nome}</p>}
+                  {item.lembrado && item.decisao === 'existente' && (
+                    <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, fontWeight: 800, color: '#10B981', background: 'rgba(16,185,129,0.12)', borderRadius: 6, padding: '2px 6px' }}>já conhecido</span>
+                  )}
                 </div>
-                {temProduto && (
+                {temProduto && !somentePrecos && (
                   <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0 }}>
                     <span style={{ fontSize: 26, fontWeight: 800, lineHeight: 1, color: '#10B981', fontVariantNumeric: 'tabular-nums' }}>+{item.quantidade}</span>
                     {unidade && <span style={{ fontSize: 11, fontWeight: 700, color: D.text2, marginTop: 3 }}>{unidade}</span>}
@@ -516,7 +617,7 @@ export default function NotaPage() {
                   <button onClick={() => atualizarItem(idx, { decisao: item.produto_id_sel ? 'existente' : null })} style={{ ...linkPequeno, color: 'var(--accent-text)' }}>
                     retomar
                   </button>
-                ) : !temProduto && (
+                ) : (!temProduto || somentePrecos) && (
                   <button onClick={() => atualizarItem(idx, { decisao: 'ignorar' })} style={{ ...linkPequeno, color: D.text2 }}>
                     ignorar
                   </button>
@@ -547,7 +648,7 @@ export default function NotaPage() {
                   </div>
 
                   {/* Decisão quando não está no sistema */}
-                  {item.decisao === null && (
+                  {item.decisao === null && !somentePrecos && (
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                       <button onClick={() => abrirCriarProduto(idx)} style={{ ...botao('#10B981'), height: 44, fontSize: 14 }}>
                         <Icon nome="plus" size={18} /> Criar produto
@@ -611,8 +712,29 @@ export default function NotaPage() {
                     </div>
                   )}
 
+                  {/* Preço de custo por unidade do Fluxio */}
+                  {item.decisao === 'existente' && (() => {
+                    const novo = Number(item.preco)
+                    const notaVelha = !!dataNota && !!item.preco_atual_data && dataNota < item.preco_atual_data
+                    return (
+                      <div>
+                        <label style={rotulo}>Preço de custo{unidade ? ` (por ${unidade})` : ''}</label>
+                        <input type="number" inputMode="decimal" min={0} step="0.01" value={item.preco}
+                          onChange={(e) => atualizarItem(idx, { preco: e.target.value })}
+                          placeholder="0,00" style={campo} />
+                        <p style={{ color: notaVelha ? '#EAB308' : D.text2, fontSize: 12, margin: '4px 2px 0' }}>
+                          {notaVelha
+                            ? `Esta nota é mais velha que o preço atual (${item.preco_atual != null ? reais(item.preco_atual) : '—'} de ${dataBR(item.preco_atual_data!)}) — o preço não vai mudar.`
+                            : item.preco_atual != null
+                              ? `Antes: ${reais(item.preco_atual)}${novo > 0 && Math.abs(novo - item.preco_atual) >= 0.01 ? ` → ${reais(novo)}` : ' (igual)'}`
+                              : 'Ainda sem preço no sistema.'}
+                        </p>
+                      </div>
+                    )
+                  })()}
+
                   {/* Quantidade + lotes — só quando o produto está definido */}
-                  {temProduto && (
+                  {temProduto && !somentePrecos && (
                     <>
                       <div>
                         <label style={rotulo}>Quantidade total</label>
@@ -696,12 +818,12 @@ export default function NotaPage() {
 
         {/* Rodapé: gruda acima do BottomNav enquanto a lista rola (sticky — sem espaço extra) */}
         <div style={{ position: 'sticky', bottom: 'var(--bottomnav-topo, 0px)', zIndex: 30, margin: '0 -16px', padding: '12px 16px', background: D.bg, borderTop: `1px solid ${D.border}`, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {pendentes > 0 && (
+          {pendentes > 0 && !somentePrecos && (
             <p style={{ color: '#F97316', fontSize: 12, fontWeight: 600, textAlign: 'center', margin: 0 }}>
               {pendentes} item{pendentes !== 1 ? 's' : ''} aguardando decisão (criar ou ignorar)
             </p>
           )}
-          {semValidadeCompleta > 0 && (
+          {semValidadeCompleta > 0 && !somentePrecos && (
             <p style={{ color: '#EAB308', fontSize: 12, fontWeight: 600, textAlign: 'center', margin: 0 }}>
               {semValidadeCompleta} item{semValidadeCompleta !== 1 ? 's' : ''} sem validade completa
             </p>
@@ -713,7 +835,7 @@ export default function NotaPage() {
             <p style={{ color: D.text2, fontSize: 12, textAlign: 'center', margin: 0 }}>Nenhum item para lançar</p>
           )}
           <button onClick={lancarTudo} disabled={!podeConfirmar} style={{ ...botao('#10B981'), opacity: podeConfirmar ? 1 : 0.45, cursor: podeConfirmar ? 'pointer' : 'not-allowed' }}>
-            <Icon nome="tick" size={20} traco={2.6} /> Confirmar tudo{naoIgnorados.length > 0 ? ` (${naoIgnorados.length})` : ''}
+            <Icon nome="tick" size={20} traco={2.6} /> {somentePrecos ? 'Atualizar preços' : 'Confirmar tudo'}{naoIgnorados.length > 0 ? ` (${naoIgnorados.length})` : ''}
           </button>
         </div>
       </div>

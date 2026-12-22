@@ -21,9 +21,51 @@ type ItemInput = {
   novoProduto?: NovoProdutoInput | null
   quantidade: number
   lotes: LoteInput[]
+  codigo?: string | null
+  preco_unitario?: number | string | null
 }
 
-type Body = { fornecedor_id: string | null; itens: ItemInput[] }
+type Body = {
+  fornecedor_id: string | null
+  itens: ItemInput[]
+  fornecedor_cnpj?: string | null
+  data_nota?: string | null
+  somente_precos?: boolean
+}
+
+type Admin = ReturnType<typeof createSupabaseAdmin>
+
+// Guarda o preço de custo (se a nota não for mais velha que o preço atual) e
+// ensina o código do fornecedor → produto para a próxima nota.
+async function registrarPrecoEDicionario(
+  admin: Admin, item: ItemInput, produto_id: string, cnpj: string | null, dataNota: string | null,
+): Promise<boolean> {
+  const preco = item.preco_unitario != null && item.preco_unitario !== '' ? Number(item.preco_unitario) : null
+  const precoValido = preco != null && Number.isFinite(preco) && preco > 0 ? Math.round(preco * 100) / 100 : null
+
+  const codigo = item.codigo?.toString().trim()
+  if (cnpj && codigo) {
+    await admin.from('nota_dicionario').upsert({
+      fornecedor_cnpj: cnpj,
+      codigo,
+      descricao: item.nome_nota?.slice(0, 200) ?? null,
+      produto_id,
+      ultimo_preco: precoValido,
+      ultima_nota: dataNota,
+      atualizado_em: new Date().toISOString(),
+    }, { onConflict: 'fornecedor_cnpj,codigo' })
+  }
+
+  if (precoValido == null) return false
+  const { data: atual } = await admin.from('produtos').select('preco_custo_data').eq('id', produto_id).single()
+  const dataAtual = (atual?.preco_custo_data as string | null) ?? null
+  if (dataNota && dataAtual && dataNota < dataAtual) return false // nota velha não manda no preço
+
+  const { error } = await admin.from('produtos')
+    .update({ preco_custo: precoValido, preco_custo_data: dataNota ?? new Date().toISOString().slice(0, 10) })
+    .eq('id', produto_id)
+  return !error
+}
 
 // O guard real de "não dar entrada com validade no passado" é client-side, usando a
 // data local do usuário (fuso do Brasil). Aqui é só um backstop contra erro de digitação
@@ -60,6 +102,26 @@ async function lancarNota(req: Request, user: User) {
 
   const admin = createSupabaseAdmin({ usuarioId: user.id, origem: 'nota' })
 
+  const cnpjLimpo = (body.fornecedor_cnpj ?? '').replace(/\D/g, '')
+  const cnpj = cnpjLimpo.length === 14 ? cnpjLimpo : null
+  const dataNota = /^\d{4}-\d{2}-\d{2}$/.test(body.data_nota ?? '') ? body.data_nota! : null
+
+  // Modo "só preço": não mexe no estoque, só atualiza preço de custo e aprende os códigos.
+  if (body.somente_precos) {
+    const precos: { nome: string; produto_id: string; atualizado: boolean }[] = []
+    const falhasPreco: { nome: string; erro: string }[] = []
+    for (const item of itens) {
+      try {
+        if (!item.produto_id) throw new Error('Escolha o produto do sistema')
+        const atualizado = await registrarPrecoEDicionario(admin, item, item.produto_id, cnpj, dataNota)
+        precos.push({ nome: item.nome_nota, produto_id: item.produto_id, atualizado })
+      } catch (e) {
+        falhasPreco.push({ nome: item.nome_nota, erro: e instanceof Error ? e.message : 'Erro desconhecido' })
+      }
+    }
+    return Response.json({ lancados: [], precos, falhas: falhasPreco })
+  }
+
   // Nome amigável para o histórico de movimentações (mesmo padrão de /api/movimentacao)
   const perfil = await perfilDe(user)
   const usuario_nome = perfil?.nome ?? user.email?.split('@')[0] ?? null
@@ -76,6 +138,7 @@ async function lancarNota(req: Request, user: User) {
 
   const lancados: { nome: string; produto_id: string; quantidade: number }[] = []
   const falhas: { nome: string; erro: string }[] = []
+  const precos: string[] = []
 
   // Cada item é independente: a falha de um não impede os outros de serem lançados.
   for (const item of itens) {
@@ -155,6 +218,9 @@ async function lancarNota(req: Request, user: User) {
       if (erroRpc || !resultado) throw new Error(erroRpc?.message ?? 'Erro ao lançar item')
 
       const produto_id = resultado.produto_id
+      try {
+        if (await registrarPrecoEDicionario(admin, item, produto_id, cnpj, dataNota)) precos.push(produto_id)
+      } catch { /* preço é extra: a entrada já foi lançada */ }
 
       lancados.push({ nome: item.nome_nota, produto_id, quantidade })
     } catch (e) {
@@ -162,5 +228,5 @@ async function lancarNota(req: Request, user: User) {
     }
   }
 
-  return Response.json({ lancados, falhas })
+  return Response.json({ lancados, falhas, precos_atualizados: precos.length })
 }
