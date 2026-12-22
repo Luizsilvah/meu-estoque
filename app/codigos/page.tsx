@@ -8,6 +8,7 @@ import Card from '@/app/components/ui/Card'
 import Icon from '@/app/components/ui/Icon'
 import FotoThumb from '@/app/components/FotoThumb'
 import { buscarEstoque } from '@/app/lib/estoqueCache'
+import { contemBusca } from '@/app/lib/busca'
 
 type Item = {
   nome: string
@@ -106,8 +107,8 @@ export default function CodigosBarras() {
   const filtrados = useMemo(() =>
     busca.trim()
       ? dados.filter((i) =>
-          i.nome.toLowerCase().includes(busca.toLowerCase()) ||
-          i.fornecedor.toLowerCase().includes(busca.toLowerCase()) ||
+          contemBusca(i.nome, busca) ||
+          contemBusca(i.fornecedor, busca) ||
           i.codigo_barras.includes(busca)
         )
       : dados,

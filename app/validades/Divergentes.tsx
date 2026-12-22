@@ -7,6 +7,7 @@ import type { ItemValidadeDivergente } from '@/app/api/validades-divergentes/rou
 import SearchBar from '@/app/components/ui/SearchBar'
 import Card from '@/app/components/ui/Card'
 import Icon from '@/app/components/ui/Icon'
+import { contemBusca } from '@/app/lib/busca'
 
 // Abas "Divergentes" e "Sem validade cadastrada" de /validades (conteúdo que
 // antes era a página /validades-divergentes; a lista é carregada pela página).
@@ -59,8 +60,7 @@ export default function ListaDivergentes({ aba, itens, setItens, recarregar }: {
 
   const visiveis = useMemo(() => {
     const base = itens.filter((i) => aba === 'divergentes' ? i.tipo !== 'SEM_VALIDADE' : i.tipo === 'SEM_VALIDADE')
-    const termo = busca.trim().toLowerCase()
-    return termo ? base.filter((i) => i.nome.toLowerCase().includes(termo)) : base
+    return base.filter((i) => contemBusca(i.nome, busca))
   }, [aba, itens, busca])
 
   function aoCorrigir(produtoId: string, nome: string) {

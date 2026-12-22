@@ -42,6 +42,7 @@ type ItemEstoque = {
 type Fornecedor = { id: string; nome: string }
 
 import { Validade, diasAteVencer, formatarDataCurta, controlaValidade } from '@/app/lib/validades'
+import { contemBusca } from '@/app/lib/busca'
 
 type AbaModal = 'produto' | 'validades'
 
@@ -190,7 +191,7 @@ function EstoqueContent() {
   // Aplica filtro de fornecedor + busca textual + filtro de URL e ordena alfabeticamente
   const dadosFiltrados = useMemo(() => {
     let filtrados = filtroFornecedor === 'Todos' ? dados : dados.filter((item) => item.produtos?.fornecedores?.nome === filtroFornecedor)
-    if (busca) filtrados = filtrados.filter((item) => item.produtos?.nome.toLowerCase().includes(busca.toLowerCase()))
+    if (busca) filtrados = filtrados.filter((item) => contemBusca(item.produtos?.nome, busca))
     if (filtroUrl === 'pedir') {
       filtrados = filtrados.filter((item) => item.qtd_atual <= item.qtd_base)
     } else if (filtroUrl === 'ok') {

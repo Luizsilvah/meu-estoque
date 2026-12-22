@@ -30,6 +30,7 @@ type Item = {
 
 import { Validade, diasAteVencer, controlaValidade } from '@/app/lib/validades'
 import { postLancamento } from '@/app/lib/envioSeguro'
+import { contemBusca, mesmoNome } from '@/app/lib/busca'
 
 export default function Transferencia() {
   return (
@@ -78,14 +79,14 @@ function TransferenciaContent() {
     if (loading || dados.length === 0) return
     const nomeBuscado = searchParams.get('produto')
     if (!nomeBuscado) return
-    const item = dados.find((i) => i.produtos?.nome.toLowerCase() === nomeBuscado.toLowerCase())
+    const item = dados.find((i) => mesmoNome(i.produtos?.nome, nomeBuscado))
     if (item) abrirModal(item)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, dados])
 
   const filtrados = useMemo(() => {
     const f = busca
-      ? dados.filter((i) => i.produtos?.nome.toLowerCase().includes(busca.toLowerCase()))
+      ? dados.filter((i) => contemBusca(i.produtos?.nome, busca))
       : dados
     return [...f].sort((a, b) => (a.produtos?.nome ?? '').localeCompare(b.produtos?.nome ?? '', 'pt-BR'))
   }, [dados, busca])

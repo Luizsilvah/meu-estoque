@@ -31,6 +31,7 @@ type Produto = {
 
 import { Validade, formatarDataCurta, badgeValidade, controlaValidade } from '@/app/lib/validades'
 import { postLancamento } from '@/app/lib/envioSeguro'
+import { contemBusca, mesmoNome } from '@/app/lib/busca'
 
 type Modal = { produto: Produto; tipo: 'entrada' | 'saida'; local: 'principal' | 'cozinha'; validade?: Validade } | null
 // Segundo passo: validades das unidades (entrada) ou lotes de onde sai (saída)
@@ -112,7 +113,7 @@ export default function MovimentacaoTela({
 
   const itensFiltrados = useMemo(() =>
     itens
-      .filter((item) => item.produtos?.nome.toLowerCase().includes(busca.toLowerCase()))
+      .filter((item) => contemBusca(item.produtos?.nome, busca))
       .filter((item) => !fornecedorAtivo || item.produtos?.fornecedores?.nome === fornecedorAtivo)
       .filter((item) => !soPedir || item.qtd_atual <= item.qtd_base)
       .sort((a, b) => (a.produtos?.nome ?? '').localeCompare(b.produtos?.nome ?? '', 'pt-BR')),
@@ -181,7 +182,7 @@ export default function MovimentacaoTela({
     const nomeBuscado = searchParams.get('produto')
     const tipoBuscado = searchParams.get('tipo') as 'entrada' | 'saida' | null
     if (!nomeBuscado || !tipoBuscado) return
-    const item = itens.find((i) => i.produtos?.nome.toLowerCase() === nomeBuscado.toLowerCase())
+    const item = itens.find((i) => mesmoNome(i.produtos?.nome, nomeBuscado))
     if (!item) return
     if (tipoBuscado === 'saida') abrirSaida(item)
     else if (!somenteSaida) abrirModal(item, 'entrada')

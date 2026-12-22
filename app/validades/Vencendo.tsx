@@ -7,6 +7,7 @@ import SearchBar from '@/app/components/ui/SearchBar'
 import Chips from '@/app/components/ui/Chips'
 import Card from '@/app/components/ui/Card'
 import Icon from '@/app/components/ui/Icon'
+import { contemBusca } from '@/app/lib/busca'
 
 // Aba "Vencendo" de /validades: lotes vencidos e que vencem na janela escolhida,
 // só de produtos com estoque > 0 (mesma regra do card da tela inicial, ver
@@ -62,8 +63,7 @@ export default function ListaVencendo({ lotes, janela, setJanela }: {
   const [busca, setBusca] = useState('')
 
   const visiveis = useMemo(() => {
-    const termo = busca.trim().toLowerCase()
-    return termo ? lotes.filter((l) => l.nome.toLowerCase().includes(termo)) : lotes
+    return lotes.filter((l) => contemBusca(l.nome, busca))
   }, [lotes, busca])
 
   const vencidos = lotes.filter((l) => l.dias < 0).length

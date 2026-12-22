@@ -28,6 +28,7 @@ type Item = {
 }
 
 import { Validade, diasAteVencer, proximaValidade, controlaValidade } from '@/app/lib/validades'
+import { contemBusca } from '@/app/lib/busca'
 
 type MotivoPendente = {
   item: Item
@@ -126,7 +127,7 @@ export default function Conferencia() {
 
   const itensFiltrados = useMemo(() => {
     const filtrados = busca
-      ? dados.filter((i) => i.produtos?.nome.toLowerCase().includes(busca.toLowerCase()))
+      ? dados.filter((i) => contemBusca(i.produtos?.nome, busca))
       : dados
     return [...filtrados].sort((a, b) => (a.produtos?.nome ?? '').localeCompare(b.produtos?.nome ?? '', 'pt-BR'))
   }, [dados, busca])
