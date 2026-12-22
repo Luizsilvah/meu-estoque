@@ -31,6 +31,7 @@ import {
   type Candidato, type Local, type ProdutoCatalogo, type TipoLancamento,
 } from '@/app/lib/interpretarLancamento'
 import { postLancamento } from '@/app/lib/envioSeguro'
+import CampoData from '@/app/components/ui/CampoData'
 
 type ItemEstoque = {
   produto_id: string
@@ -839,7 +840,7 @@ function CardItem({ item, analise, perm, catalogo, onEditar, onRemover, onTipo, 
           <p style={{ ...textoPend, color: AMARELO }}>{textoValidade(item, analise.faltaValidade, un || 'un')}</p>
           {item.lotes_add.length === 0 ? (
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-              <input type="date" value="" onChange={(e) => onValidade(e.target.value)} aria-label="Validade (a quantidade toda)" style={{ ...campo, width: 'auto', flex: '1 1 160px', maxWidth: 220 }} />
+              <CampoData value="" onChange={(valorData) => onValidade(valorData)} aria-label="Validade (a quantidade toda)" style={{ ...campo, width: 'auto', flex: '1 1 160px', maxWidth: 220 }} />
               <button type="button" onClick={onLotes} style={{ ...botaoLink, color: 'var(--accent-text)' }}>+ outra validade</button>
             </div>
           ) : (
@@ -1056,8 +1057,8 @@ function EditorItem({ item, novo, analise, perm, catalogo, onMudar, onSalvar, on
           <label style={rotulo}>Validade</label>
           {item.lotes_add.length === 0 || (item.lotes_add.length === 1 && item.lotes_add[0].quantidade === item.quantidade) ? (
             // Uma data só = a quantidade toda nessa data.
-            <input type="date" value={item.lotes_add[0]?.data_validade ?? ''}
-              onChange={(e) => onMudar({ lotes_add: e.target.value ? [{ data_validade: e.target.value, quantidade: item.quantidade }] : [] })}
+            <CampoData value={item.lotes_add[0]?.data_validade ?? ''}
+              onChange={(valorData) => onMudar({ lotes_add: valorData ? [{ data_validade: valorData, quantidade: item.quantidade }] : [] })}
               style={{ ...campo, maxWidth: 220 }} />
           ) : (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>

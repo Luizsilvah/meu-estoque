@@ -13,7 +13,7 @@
 //
 // Grava pela mesma rota do Lançamento rápido (/api/lancamento-rapido/lancar),
 // que confere a permissão de cada item e não grava duas vezes. Os botões que
-// aparecem dependem da permissão do usuário; Entrada só para admin.
+// aparecem dependem da permissão do usuário; Entrada: admin ou quem tem Movimentação.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { D } from '@/app/lib/theme'
 import Pagina from '@/app/components/ui/Page'
@@ -124,8 +124,9 @@ export default function Balcao() {
     fetch('/api/auth/me', { cache: 'no-store' }).then((r) => r.json()).then((me) => {
       const f = (id: string) => FUNCOES.find((x) => x.id === id)!
       const p = (id: string) => podeAcessar(f(id), me.perfil, me.permissoes)
-      // Entrada no Balcão: só admin (funcionário retira e transfere)
-      const entrada = me.perfil === 'admin'
+      // Entrada no Balcão: admin ou quem tem Movimentação ligada em Equipe
+      // (ex.: responsável pela conferência). O resto só retira e transfere.
+      const entrada = me.perfil === 'admin' || p('movimentacao')
       const permitidas = { entrada, saida: p('movimentacao') || p('saida'), transferencia: p('transferencia') }
       setPode(permitidas)
       if (!permitidas.saida) setAcaoVarios(permitidas.transferencia ? 'transferencia' : 'entrada')

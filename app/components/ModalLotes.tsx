@@ -16,6 +16,7 @@ import { useState } from 'react'
 
 import { D } from '@/app/lib/theme'
 import { Validade, diasAteVencer } from '@/app/lib/validades'
+import CampoData from '@/app/components/ui/CampoData'
 
 export type LoteAdd = { data_validade: string; quantidade: number }
 export type LoteRemover = { validade_id: string; quantidade: number }
@@ -204,8 +205,8 @@ export default function ModalLotes({
               const vencido = dias != null && dias < 0
               return (
                 <div key={l.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 88px 44px', gap: 8, alignItems: 'center' }}>
-                  <input type="date" value={l.data} disabled={salvando}
-                    onChange={(e) => { const data = e.target.value; setLinhasEntrada((prev) => prev.map((x) => x.key === l.key ? { ...x, data } : x)) }}
+                  <CampoData value={l.data} disabled={salvando}
+                    onChange={(valorData) => { const data = valorData; setLinhasEntrada((prev) => prev.map((x) => x.key === l.key ? { ...x, data } : x)) }}
                     style={{ ...campoStyle, ...(vencido ? { border: '1px solid rgba(239,68,68,0.5)', color: '#EF4444' } : {}) }} />
                   <input type="number" min="1" step="1" inputMode="numeric" value={l.qtd} disabled={salvando}
                     onChange={(e) => { const qtd = e.target.value; setLinhasEntrada((prev) => prev.map((x) => x.key === l.key ? { ...x, qtd } : x)) }}

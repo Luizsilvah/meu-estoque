@@ -29,6 +29,7 @@ type Item = {
 
 import { Validade, diasAteVencer, proximaValidade, controlaValidade } from '@/app/lib/validades'
 import { contemBusca } from '@/app/lib/busca'
+import CampoData from '@/app/components/ui/CampoData'
 
 type MotivoPendente = {
   item: Item
@@ -695,8 +696,8 @@ export default function Conferencia() {
                     const vencido = dias != null && dias < 0
                     return (
                       <div key={l.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 88px 44px', gap: 8, alignItems: 'center' }}>
-                        <input type="date" value={l.data} disabled={registrandoMotivo}
-                          onChange={(e) => { const data = e.target.value; setLinhasEntrada((prev) => prev.map((x) => x.key === l.key ? { ...x, data } : x)) }}
+                        <CampoData value={l.data} disabled={registrandoMotivo}
+                          onChange={(valorData) => { const data = valorData; setLinhasEntrada((prev) => prev.map((x) => x.key === l.key ? { ...x, data } : x)) }}
                           style={{ ...campoStyle, ...(vencido ? { border: '1px solid rgba(239,68,68,0.5)', color: '#EF4444' } : {}) }} />
                         <input type="number" min="1" step="1" inputMode="numeric" value={l.qtd} disabled={registrandoMotivo}
                           onChange={(e) => { const qtd = e.target.value; setLinhasEntrada((prev) => prev.map((x) => x.key === l.key ? { ...x, qtd } : x)) }}

@@ -9,6 +9,7 @@ import PageHeader from '@/app/components/ui/PageHeader'
 import Card from '@/app/components/ui/Card'
 import Icon from '@/app/components/ui/Icon'
 import { postLancamento } from '@/app/lib/envioSeguro'
+import CampoData from '@/app/components/ui/CampoData'
 
 type ProdutoEstoque = {
   produto_id: string
@@ -639,8 +640,8 @@ export default function NotaPage() {
                               const dataPassado = lote.data !== '' && lote.data < hoje
                               return (
                                 <div key={lote.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                  <input type="date" value={lote.data} min={hoje}
-                                    onChange={(e) => atualizarLote(idx, lote.id, { data: e.target.value })}
+                                  <CampoData value={lote.data} min={hoje}
+                                    onChange={(valorData) => atualizarLote(idx, lote.id, { data: valorData })}
                                     style={{ ...campo, flex: 1, ...(dataPassado ? { borderColor: '#EF4444', color: '#EF4444' } : {}) }} />
                                   <input type="number" min={1} value={lote.qtd}
                                     onChange={(e) => atualizarLote(idx, lote.id, { qtd: e.target.value })}

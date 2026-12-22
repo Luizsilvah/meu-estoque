@@ -43,6 +43,7 @@ type Fornecedor = { id: string; nome: string }
 
 import { Validade, diasAteVencer, formatarDataCurta, controlaValidade } from '@/app/lib/validades'
 import { contemBusca } from '@/app/lib/busca'
+import CampoData from '@/app/components/ui/CampoData'
 
 type AbaModal = 'produto' | 'validades'
 
@@ -1044,7 +1045,7 @@ function EstoqueContent() {
                   <p style={{ color: D.text2, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1px' }}>Nova validade</p>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                     <div><label style={labelStyle}>Data</label>
-                      <input type="date" style={inputStyle} value={novaData} onChange={(e) => setNovaData(e.target.value)} />
+                      <CampoData style={inputStyle} value={novaData} onChange={(valorData) => setNovaData(valorData)} />
                     </div>
                     <div><label style={labelStyle}>Quantidade</label>
                       <input type="number" min="1" style={inputStyle} value={novaQtd} onChange={(e) => setNovaQtd(e.target.value)} />
