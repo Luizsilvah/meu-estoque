@@ -196,8 +196,11 @@ export default function BottomNav() {
                 instanceId="bottom-nav-scanner"
                 renderTrigger={(abrir) => (
                   <button
-                    onClick={abrir}
-                    aria-label="Escanear produto"
+                    // Quem tem o Balcão: o botão leva pro Balcão (lá dentro, abre a câmera dele)
+                    onClick={vis['balcao']
+                      ? () => (pathname === '/balcao' ? window.dispatchEvent(new Event('fluxio:abrir-camera')) : router.push('/balcao'))
+                      : abrir}
+                    aria-label={vis['balcao'] ? 'Abrir o Balcão' : 'Escanear produto'}
                     style={{
                       position: 'absolute', left: 12, top: 'calc(-1 * var(--bottomnav-bump))',
                       width: 64, height: 64, borderRadius: 20, border: 'none', cursor: 'pointer',

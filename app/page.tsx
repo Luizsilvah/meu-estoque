@@ -38,6 +38,10 @@ function quando(iso: string) {
 const ACOES_RAPIDAS = ['saida', 'movimentacao', 'estoque', 'conferencia']
 // Já têm lugar fixo na barra de baixo, então não se repetem na grade "Mais".
 const NA_BARRA = ['compras-quinta', 'scanner']
+// Admin: o Balcão faz saída/entrada/transferência, então o Início fica enxuto.
+// Saída, Movimentar, Transferir e Validades continuam no Menu (barra de baixo).
+const RAPIDAS_ADMIN = ['balcao', 'conferencia', 'historico', 'relatorio']
+const MAIS_ADMIN = ['lancamento-rapido', 'nota', 'codigos', 'equipe', 'chat']
 
 function dataPorExtenso() {
   const s = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace('-feira', '')
@@ -114,8 +118,11 @@ export default function Home() {
       .then((json) => { if (Array.isArray(json)) setMinhasAcoes(json) })
       .catch(() => {})
   }, [modoLista])
-  const rapidas = ACOES_RAPIDAS.map((id) => liberadas.find((f) => f.id === id)).filter((f): f is Funcao => !!f)
-  const mais = liberadas.filter((f) => !ACOES_RAPIDAS.includes(f.id) && !NA_BARRA.includes(f.id))
+  const ordemRapidas = isAdmin ? RAPIDAS_ADMIN : ACOES_RAPIDAS
+  const rapidas = ordemRapidas.map((id) => liberadas.find((f) => f.id === id)).filter((f): f is Funcao => !!f)
+  const mais = isAdmin
+    ? MAIS_ADMIN.map((id) => liberadas.find((f) => f.id === id)).filter((f): f is Funcao => !!f)
+    : liberadas.filter((f) => !ACOES_RAPIDAS.includes(f.id) && !NA_BARRA.includes(f.id))
 
   // ── Precisa de atenção ──
   const totalCompra = (dados?.criticos ?? 0) + (dados?.comprarQuinta ?? 0)

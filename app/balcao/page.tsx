@@ -89,6 +89,13 @@ export default function Balcao() {
   const [enviando, setEnviando] = useState(false)
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
   const buscaRef = useRef<HTMLInputElement>(null)
+  // Botão roxo do meio da barra de baixo, quando já está no Balcão: abre a câmera
+  const abrirCameraRef = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    const abrir = () => abrirCameraRef.current?.()
+    window.addEventListener('fluxio:abrir-camera', abrir)
+    return () => window.removeEventListener('fluxio:abrir-camera', abrir)
+  }, [])
 
   const porId = useMemo(() => new Map(itens.map((i) => [i.produto_id, i])), [itens])
   const acoesPermitidas = (['saida', 'transferencia', 'entrada'] as Acao[]).filter((a) => pode[a])
@@ -296,12 +303,12 @@ export default function Balcao() {
   return (
     <Pagina>
       <PageHeader titulo="Balcão" subtitulo="Bipe ou toque no produto" voltarPara="/?menu=1"
-        acao={<BarcodeCameraButton instanceId="balcao-camera" onScanned={porCodigo} renderTrigger={(abrir) => (
+        acao={<BarcodeCameraButton instanceId="balcao-camera" onScanned={porCodigo} renderTrigger={(abrir) => { abrirCameraRef.current = abrir; return (
           <button type="button" onClick={abrir} aria-label="Ler código com a câmera"
             style={{ width: 44, height: 44, borderRadius: 14, border: 'none', background: '#6366F1', color: '#fff', cursor: 'pointer', display: 'grid', placeItems: 'center' }}>
             <Icon nome="camera" size={22} cor="#fff" />
           </button>
-        )} />} />
+        ) }} />} />
 
       {/* Modo */}
       <div role="radiogroup" aria-label="Modo" style={{ display: 'flex', background: D.input, borderRadius: 16, padding: 4, gap: 4, marginBottom: 10 }}>
