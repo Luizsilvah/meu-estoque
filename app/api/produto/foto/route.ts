@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   }
 
   if (!file.type.startsWith('image/')) return Response.json({ erro: 'O arquivo não é uma imagem' }, { status: 400 })
-  if (file.size > 8 * 1024 * 1024) return Response.json({ erro: 'Foto muito grande (máx. 8 MB)' }, { status: 400 })
+  if (file.size > 4 * 1024 * 1024) return Response.json({ erro: 'Foto muito grande. Tire de novo ou escolha outra (máx. 4 MB).' }, { status: 400 })
 
   // Nome novo a cada troca: com o mesmo nome, o celular e o otimizador de
   // imagem continuavam mostrando a foto antiga (cache pelo endereço).

@@ -10,6 +10,7 @@ import Card from '@/app/components/ui/Card'
 import Icon from '@/app/components/ui/Icon'
 import { postLancamento } from '@/app/lib/envioSeguro'
 import CampoData from '@/app/components/ui/CampoData'
+import { comprimirFotoNota } from '@/app/lib/comprimirImagem'
 
 type ProdutoEstoque = {
   produto_id: string
@@ -75,29 +76,6 @@ const hojeISO = () => {
 const reais = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dataBR = (iso: string) => iso.split('-').reverse().join('/')
 
-// Foto de celular tem 3–5 MB; a Vercel aceita até ~4,5 MB por envio. Reduz pra
-// ~2000 px em JPEG — continua legível para a IA e cabem várias folhas.
-function reduzirImagem(file: File): Promise<{ dataUrl: string }> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file)
-    const img = new Image()
-    img.onload = () => {
-      const max = 2000
-      const escala = Math.min(1, max / Math.max(img.width, img.height))
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.round(img.width * escala)
-      canvas.height = Math.round(img.height * escala)
-      const ctx = canvas.getContext('2d')
-      if (!ctx) { URL.revokeObjectURL(url); reject(new Error('canvas')); return }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-      URL.revokeObjectURL(url)
-      resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.85) })
-    }
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('imagem')) }
-    img.src = url
-  })
-}
-
 const novoLote = (qtd: number | string = ''): Lote => ({
   id: Math.random().toString(36).slice(2),
   data: '',
@@ -148,8 +126,17 @@ export default function NotaPage() {
     const novas: Foto[] = []
     for (const file of imagens) {
       try {
-        const { dataUrl } = await reduzirImagem(file)
-        novas.push({ id: Math.random().toString(36).slice(2), preview: dataUrl, base64: dataUrl.split(',')[1], mediaType: 'image/jpeg' })
+        // Foto de celular tem 3–5 MB e a Vercel aceita ~4,5 MB por envio: reduz antes
+        const reduzida = await comprimirFotoNota(file)
+        const dataUrl = await new Promise<string>((ok, erro) => {
+          const r = new FileReader()
+          r.onload = () => ok(r.result as string)
+          r.onerror = () => erro(new Error('leitura'))
+          r.readAsDataURL(reduzida)
+        })
+        const mediaType = dataUrl.slice(5, dataUrl.indexOf(';'))
+        if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mediaType)) throw new Error('formato')
+        novas.push({ id: Math.random().toString(36).slice(2), preview: dataUrl, base64: dataUrl.split(',')[1], mediaType })
       } catch {
         setErroMsg('Não consegui abrir uma das fotos.')
       }

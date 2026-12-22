@@ -27,36 +27,62 @@ export async function comprimirImagem(
   if (file.type === 'image/svg+xml') return file
 
   try {
-    const bitmap = await createImageBitmap(file)
-    const maiorLado = Math.max(bitmap.width, bitmap.height)
+    const fonte = await abrirImagem(file)
+    if (!fonte) return file
+    const maiorLado = Math.max(fonte.largura, fonte.altura)
     const escala = maiorLado > maxDimensao ? maxDimensao / maiorLado : 1
-    const largura = Math.round(bitmap.width * escala)
-    const altura = Math.round(bitmap.height * escala)
+    const largura = Math.round(fonte.largura * escala)
+    const altura = Math.round(fonte.altura * escala)
 
     const canvas = document.createElement('canvas')
     canvas.width = largura
     canvas.height = altura
     const ctx = canvas.getContext('2d')
-    if (!ctx) return file
+    if (!ctx) { fonte.fechar(); return file }
 
-    ctx.drawImage(bitmap, 0, 0, largura, altura)
-    bitmap.close?.()
+    ctx.drawImage(fonte.imagem, 0, 0, largura, altura)
+    fonte.fechar()
 
     const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', qualidade))
     if (!blob) return file
+    // Se por algum motivo ficou maior que o original, fica com o original
+    if (blob.size >= file.size && file.type === 'image/jpeg') return file
 
     // Nome fixo (.jpg) — o resultado é sempre JPEG independente do formato
     // original (heic, png, webp...), então o nome tem que refletir isso.
     const nome = file.name.replace(/\.[a-zA-Z0-9]+$/, '') + '.jpg'
     return new File([blob], nome, { type: 'image/jpeg' })
   } catch {
-    // Navegador sem suporte a createImageBitmap/canvas.toBlob, imagem corrompida
-    // etc. — melhor subir o original do que bloquear o usuário.
+    // Imagem corrompida etc. — melhor subir o original do que bloquear o usuário.
     return file
   }
 }
 
-/** Foto de produto: aparece pequena nas listas, então 900px já sobra (~100–200 KB). */
+// createImageBitmap falha em alguns celulares (Safari antigo, HEIC); aí tenta
+// pelo <img>, que decodifica tudo o que o navegador consegue mostrar.
+async function abrirImagem(file: File): Promise<{ imagem: CanvasImageSource; largura: number; altura: number; fechar: () => void } | null> {
+  try {
+    const bitmap = await createImageBitmap(file)
+    return { imagem: bitmap, largura: bitmap.width, altura: bitmap.height, fechar: () => bitmap.close?.() }
+  } catch { /* tenta pelo <img> */ }
+  const url = URL.createObjectURL(file)
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    return { imagem: img, largura: img.naturalWidth, altura: img.naturalHeight, fechar: () => URL.revokeObjectURL(url) }
+  } catch {
+    URL.revokeObjectURL(url)
+    return null
+  }
+}
+
+/** Foto de produto: aparece pequena nas listas, então 720px já sobra (~60–120 KB). */
 export function comprimirFotoProduto(file: File): Promise<File> {
-  return comprimirImagem(file, { maxDimensao: 900, qualidade: 0.72 })
+  return comprimirImagem(file, { maxDimensao: 720, qualidade: 0.7 })
+}
+
+/** Foto de nota fiscal: precisa dar pra ler as letras pequenas (~300–600 KB). */
+export function comprimirFotoNota(file: File): Promise<File> {
+  return comprimirImagem(file, { maxDimensao: 2000, qualidade: 0.85 })
 }

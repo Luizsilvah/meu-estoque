@@ -79,3 +79,19 @@ select m.cnpj, m.codigo, m.descricao,
   from mapa m
  where exists (select 1 from public.produtos p where p.nome = m.nome)
 on conflict (fornecedor_cnpj, codigo) do nothing;
+
+-- Sucos: o nome no Fluxio não é fixo, então acha por "suco … uva" / "suco … laranja"
+-- (só liga se houver exatamente 1 produto com estoque que case).
+with mapa(cnpj, codigo, descricao, padrao) as (values
+  ('93209765053660', 'AR067199', 'SUCO NATURAL ONE UVA PET', '%suco%uva%'),
+  ('93209765053660', 'AR081969', 'SUCO YULO FRUTAS CITRICAS PET', '%suco%laranja%')
+), achados as (
+  select m.*, (array_agg(p.id))[1] as produto_id, count(*) as n
+    from mapa m
+    join public.produtos p on p.nome ilike m.padrao
+    join public.estoque e on e.produto_id = p.id
+   group by m.cnpj, m.codigo, m.descricao, m.padrao
+)
+insert into public.nota_dicionario (fornecedor_cnpj, codigo, descricao, produto_id)
+select cnpj, codigo, descricao, produto_id from achados where n = 1
+on conflict (fornecedor_cnpj, codigo) do nothing;
