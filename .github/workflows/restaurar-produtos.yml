@@ -1,0 +1,39 @@
+# Uso único (22/12/2026): devolve os 7 produtos apagados às 00:45, a partir do
+# backup das 00:26 (execução 50963075239 do "Backup do banco").
+# Roda sozinho ao enviar a branch restaurar-produtos. Não mexe na main.
+name: Restaurar produtos apagados
+
+on:
+  push:
+    branches: [restaurar-produtos]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  restaurar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      rascunho:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: rascunho
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baixar o backup das 00:26
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 50963075239 -R ${{ github.repository }} -n backup-2026-12-22.sql.gz.gpg -D bkp
+
+      - name: Restaurar os 7 produtos
+        env:
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PSQL: docker run --rm -i --network host postgres:17 psql
+        run: bash scripts/restaurar-produtos.sh bkp/backup-2026-12-22.sql.gz.gpg
