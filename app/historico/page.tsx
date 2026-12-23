@@ -10,6 +10,7 @@ import Chips from '@/app/components/ui/Chips'
 import SearchBar from '@/app/components/ui/SearchBar'
 import { postLancamento } from '@/app/lib/envioSeguro'
 import { invalidarEstoqueCache } from '@/app/lib/estoqueCache'
+import CorrigirMovimentacao from './CorrigirMovimentacao'
 
 type Operacao = 'entrada' | 'saida' | 'transferencia' | 'ajuste' | 'cadastro' | 'edicao' | 'exclusao' | 'validade'
 
@@ -67,7 +68,7 @@ const NOMES_TELA: Record<string, string> = {
   saida: 'Dar saída', movimentacao: 'Movimentar', transferencia: 'Transferência', conferencia: 'Conferência',
   nota: 'Nota fiscal', 'lancamento-rapido': 'Lanç. rápido', balcao: 'Balcão', produto: 'Estoque', estoque: 'Estoque', cadastro: 'Cadastro',
   validades: 'Validades', scanner: 'Scanner', 'zerar-estoque': 'Zerar estoque', importado: 'Registro antigo',
-  estorno: 'Cancelamento', 'otimizar-fotos': 'Otimizar fotos',
+  estorno: 'Cancelamento', correcao: 'Correção', 'otimizar-fotos': 'Otimizar fotos',
 }
 
 const NOMES_CAMPO: Record<string, string> = {
@@ -249,6 +250,7 @@ export default function Historico() {
   const pedido = useRef(0)
   const [gerandoExcel, setGerandoExcel] = useState(false)
   const [cancelando, setCancelando] = useState<number | null>(null)
+  const [corrigindo, setCorrigindo] = useState<Item | null>(null)
   const [avisoCancel, setAvisoCancel] = useState<{ id: number; msg: string; ok: boolean } | null>(null)
 
   // Busca só depois que a pessoa para de digitar
@@ -492,6 +494,19 @@ export default function Historico() {
                           Ver só este produto
                         </button>
                       )}
+                      {i.origem === 'correcao' && i.detalhes?.corrige != null && (
+                        <p style={{ margin: 0, color: D.text2 }}>Este registro é a correção de um lançamento errado (que aparece marcado como cancelado).</p>
+                      )}
+                      {i.pode_cancelar && (
+                        <button onClick={() => { setAvisoCancel(null); setCorrigindo(i) }} disabled={cancelando != null} style={{
+                          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 6, height: 42,
+                          borderRadius: 12, border: 'none', background: '#6366F1', color: '#fff',
+                          fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+                        }}>
+                          <Icon nome="edit" size={16} traco={2.4} />
+                          Corrigir (produto, quantidade{i.operacao === 'entrada' ? ' ou validade' : ''})
+                        </button>
+                      )}
                       {i.pode_cancelar && (
                         <button onClick={() => cancelarMovimentacao(i)} disabled={cancelando != null} style={{
                           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 6, height: 42,
@@ -525,6 +540,18 @@ export default function Historico() {
         }}>
           Carregar mais
         </button>
+      )}
+      {corrigindo && (
+        <CorrigirMovimentacao
+          item={corrigindo}
+          onFechar={() => setCorrigindo(null)}
+          onFeito={async (msg) => {
+            const id = corrigindo.id
+            setCorrigindo(null)
+            setAvisoCancel({ id, msg, ok: true })
+            await carregar(0)
+          }}
+        />
       )}
     </Page>
   )
