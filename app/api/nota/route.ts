@@ -41,7 +41,7 @@ export async function POST(req: Request) {
   const admin = createSupabaseAdmin()
   const [{ data: estoque }, { data: dicionario }] = await Promise.all([
     admin.from('estoque').select('produto_id, produtos(nome, unidade, preco_custo, preco_custo_data, fornecedores(nome))'),
-    admin.from('nota_dicionario').select('fornecedor_cnpj, codigo, descricao, produto_id, fator'),
+    admin.from('nota_dicionario').select('fornecedor_cnpj, codigo, descricao, produto_id, fator, ultimo_preco'),
   ])
 
   type Conhecido = { produto_id: string; nome: string; unidade: string; preco_custo: number | null; preco_custo_data: string | null; fornecedor: string }
@@ -165,8 +165,48 @@ Responda APENAS com JSON válido neste formato (sem markdown, sem explicações)
     const fator = aprendido ? Number(aprendido.fator) || 1 : 1
     const produto_id = aprendido ? (aprendido.produto_id as string) : (item.produto_id && porId.has(item.produto_id) ? item.produto_id : null)
     const conhecido = produto_id ? porId.get(produto_id) : undefined
-    const qtdNota = Number(item.quantidade) || 0
-    const unitNota = item.valor_unitario != null ? Number(item.valor_unitario) : null
+    let qtdNota = Number(item.quantidade) || 0
+    let unitNota = item.valor_unitario != null ? Number(item.valor_unitario) : null
+    const totalNota = item.valor_total != null ? Number(item.valor_total) : null
+
+    // Na foto as colunas saem tortas e a IA às vezes pega o número da linha de
+    // cima. Confere a conta: quantidade × preço tem que dar o total da linha.
+    let aviso: string | null = null
+    const contaFecha = (q: number, u: number | null) => !!totalNota && !!u && Math.abs(q * u - totalNota) <= Math.max(0.05, totalNota * 0.02)
+    if (totalNota && totalNota > 0 && !contaFecha(qtdNota, unitNota)) {
+      // 1º: com o último preço que já conhecemos, total ÷ preço dá a quantidade
+      const ultimo = aprendido?.ultimo_preco != null ? Number(aprendido.ultimo_preco) * fator : null
+      const qPeloUltimo = ultimo ? totalNota / ultimo : null
+      // 2º: com o preço lido, total ÷ preço
+      const qPeloLido = unitNota ? totalNota / unitNota : null
+      const inteiro = (q: number | null) => q != null && q >= 1 && Math.abs(q - Math.round(q)) <= Math.max(0.02, q * 0.01)
+      if (inteiro(qPeloLido)) {
+        qtdNota = Math.round(qPeloLido!)
+        aviso = `Ajustei a quantidade pela conta da nota (R$ ${totalNota.toFixed(2).replace('.', ',')} ÷ preço). Confira.`
+      } else if (inteiro(qPeloUltimo)) {
+        qtdNota = Math.round(qPeloUltimo!)
+        unitNota = totalNota / qtdNota
+        aviso = `Ajustei pela conta da nota e pelo último preço. Confira a quantidade.`
+      } else {
+        aviso = 'A conta desta linha não fechou (quantidade × preço ≠ total). Confira na nota.'
+      }
+    } else if (aprendido?.ultimo_preco != null && unitNota) {
+      // A conta fecha mas o preço está muito longe do da última nota: a IA pode
+      // ter juntado quantidade e preço de linhas diferentes (ex.: 2 × 91,91 em
+      // vez de 20 × 9,19). Se total ÷ último preço der inteiro, usa isso.
+      const ultimo = Number(aprendido.ultimo_preco) * fator
+      if (ultimo > 0 && Math.abs(unitNota - ultimo) / ultimo > 0.4) {
+        const q = totalNota ? totalNota / ultimo : null
+        if (q != null && q >= 1 && Math.abs(q - Math.round(q)) <= Math.max(0.02, q * 0.01)) {
+          qtdNota = Math.round(q)
+          unitNota = totalNota! / qtdNota
+          aviso = 'Preço muito diferente da última nota: ajustei a quantidade pela conta. Confira.'
+        } else {
+          aviso = 'Preço bem diferente da última nota. Confira.'
+        }
+      }
+    }
+
     return {
       codigo,
       nome_nota: item.nome_nota,
@@ -174,6 +214,7 @@ Responda APENAS com JSON válido neste formato (sem markdown, sem explicações)
       unidade: item.unidade ?? null,
       // preço por unidade do Fluxio
       valor_unitario: unitNota != null && unitNota > 0 ? Math.round((unitNota / fator) * 10000) / 10000 : null,
+      aviso,
       produto_id,
       nome_sistema: conhecido?.nome ?? null,
       lembrado: !!aprendido,

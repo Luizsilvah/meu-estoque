@@ -30,6 +30,7 @@ type ItemNota = {
   lembrado: boolean
   preco_atual: number | null
   preco_atual_data: string | null
+  aviso: string | null
 }
 
 type Foto = { id: string; preview: string; base64: string; mediaType: string }
@@ -48,6 +49,7 @@ type NovoProduto = {
 type Decisao = 'existente' | 'criar' | 'ignorar' | null
 
 type ItemEditavel = {
+  aviso: string | null
   codigo: string | null
   preco: string
   lembrado: boolean
@@ -186,6 +188,7 @@ export default function NotaPage() {
           const quantidade = item.quantidade > 0 ? item.quantidade : 1
           return {
             codigo: item.codigo ?? null,
+            aviso: item.aviso ?? null,
             preco: item.valor_unitario != null ? String(item.valor_unitario) : '',
             lembrado: !!item.lembrado,
             preco_atual: item.preco_atual ?? null,
@@ -590,6 +593,9 @@ export default function NotaPage() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <p style={{ color: D.text, fontSize: 15, fontWeight: 800, margin: 0, overflowWrap: 'anywhere' }}>{item.nome_nota}</p>
                   {temProduto && <p style={{ color: D.text2, fontSize: 12, margin: '2px 0 0' }}>{item.decisao === 'criar' ? 'Produto novo' : produtoSel?.produtos?.nome}</p>}
+                  {item.aviso && item.decisao !== 'ignorar' && (
+                    <p style={{ margin: '4px 0 0', fontSize: 12, fontWeight: 700, color: '#EAB308' }}>⚠ {item.aviso}</p>
+                  )}
                   {item.lembrado && item.decisao === 'existente' && (
                     <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, fontWeight: 800, color: '#10B981', background: 'rgba(16,185,129,0.12)', borderRadius: 6, padding: '2px 6px' }}>já conhecido</span>
                   )}
