@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import RegisterSW from "./components/RegisterSW";
+import SessaoExpirada from "./components/SessaoExpirada";
 import BottomNav from "./components/ui/BottomNav";
 import { ThemeProvider } from "./contexts/ThemeContext";
 
@@ -65,6 +66,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col">
         <ThemeProvider>
           <RegisterSW />
+          <SessaoExpirada />
           {children}
           <BottomNav />
         </ThemeProvider>
