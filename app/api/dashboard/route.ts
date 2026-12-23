@@ -1,4 +1,5 @@
 // Endpoint GET /api/dashboard — agrega os dados resumidos exibidos na tela inicial
+import { calcularCompra, diasAteQuinta } from '@/app/lib/regraCompra'
 import { createSupabaseAdmin } from '../../lib/supabase-admin'
 import { temPermissao, usuarioLogado } from '@/app/lib/exigirPermissao'
 
@@ -26,7 +27,7 @@ export async function GET() {
         .from('validades')
         .select('data_validade, produto_id, produtos(nome)')
         .lte('data_validade', em7dias.toISOString().slice(0, 10)),
-      admin.from('vw_previsao_compras').select('produto_id, status, qtd_sugerida'),
+      admin.from('vw_previsao_compras').select('produto_id, qtd_atual, estoque_minimo, consumo_medio_diario'),
       // Card "Validades divergentes": só SOBRA + FALTA (SEM_VALIDADE fica de fora)
       admin
         .from('vw_validades_divergentes')
@@ -37,21 +38,23 @@ export async function GET() {
   // null (card mostra —) se a view ainda não existir no banco, em vez de derrubar o dashboard
   const validadesDivergentes = erroDivergentes ? null : (countDivergentes ?? 0)
 
-  // Contagem para o card "Compra de quinta" — críticos (já no mínimo) e os que
-  // vão ficar abaixo do mínimo antes da próxima quinta (ver vw_previsao_compras)
-  const criticos = (previsaoCompras ?? []).filter((i) => i.status === 'CRITICO').length
-  const comprarQuinta = (previsaoCompras ?? []).filter((i) => i.status === 'COMPRAR_QUINTA').length
-
-  // ≈ valor da compra de quinta = soma(qtd_sugerida × preco_custo) dos críticos +
-  // a comprar. O preço vem do join de estoque já buscado acima (sem consulta extra);
-  // itens sem preço ficam de fora.
-  const precoPorProduto = new Map(
-    (estoque ?? []).map((item) => [item.produto_id, (item.produtos as { preco_custo?: number | null } | null)?.preco_custo ?? null]),
+  // Card "Compras": mesma regra da tela Compras (app/lib/regraCompra.ts), para
+  // o número do Início bater com a lista.
+  const porProduto = new Map(
+    (estoque ?? []).map((item) => [item.produto_id, {
+      preco: (item.produtos as { preco_custo?: number | null } | null)?.preco_custo ?? null,
+      qtd_max: Number(item.qtd_max) || 0,
+    }]),
   )
-  const valorCompraQuinta = (previsaoCompras ?? []).reduce((soma, i) => {
-    if (i.status !== 'CRITICO' && i.status !== 'COMPRAR_QUINTA') return soma
-    const preco = precoPorProduto.get(i.produto_id) ?? null
-    return preco != null ? soma + Number(i.qtd_sugerida) * Number(preco) : soma
+  const dias = diasAteQuinta()
+  const listaCompra = (previsaoCompras ?? [])
+    .map((i) => calcularCompra({ ...i, qtd_max: porProduto.get(i.produto_id)?.qtd_max ?? 0 }, dias))
+    .filter((i): i is NonNullable<typeof i> => i !== null)
+  const criticos = listaCompra.filter((i) => i.situacao !== 'QUINTA').length
+  const comprarQuinta = listaCompra.filter((i) => i.situacao === 'QUINTA').length
+  const valorCompraQuinta = listaCompra.reduce((soma, i) => {
+    const preco = porProduto.get(i.produto_id)?.preco ?? null
+    return preco != null ? soma + i.comprar * Number(preco) : soma
   }, 0)
 
   if (erroEstoque) return Response.json({ erro: erroEstoque.message }, { status: 500 })

@@ -88,6 +88,9 @@ export default function Balcao() {
   const [lotesDe, setLotesDe] = useState<{ linha: Linha; depois: 'enviar-uma' | 'seguir-carrinho' | 'so-salvar' } | null>(null)
   const [enviando, setEnviando] = useState(false)
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
+  // "Desfazer" do último lançamento (10 s na tela)
+  const [desfazer, setDesfazer] = useState<{ produto_ids: string[]; linhas: number; texto: string; id: number } | null>(null)
+  const [desfazendo, setDesfazendo] = useState(false)
   const buscaRef = useRef<HTMLInputElement>(null)
   // Botão roxo do meio da barra de baixo, quando já está no Balcão: abre a câmera
   const abrirCameraRef = useRef<(() => void) | null>(null)
@@ -257,10 +260,33 @@ export default function Balcao() {
         return false
       }
       navigator.vibrate?.(60)
-      mostrarAviso(linhas.length === 1 ? `${NOME[linhas[0].acao]}: ${porId.get(linhas[0].produto_id)?.produtos?.nome ?? ''} ✓` : `${linhas.length} itens lançados ✓`, true)
+      const texto = linhas.length === 1 ? `${NOME[linhas[0].acao]}: ${linhas[0].qtd} ${porId.get(linhas[0].produto_id)?.produtos?.nome ?? ''} ✓` : `${linhas.length} itens lançados ✓`
+      const id = Date.now()
+      setAviso(null)
+      setDesfazer({ produto_ids: linhas.map((l) => l.produto_id), linhas: linhas.length, texto, id })
+      window.setTimeout(() => setDesfazer((d) => (d?.id === id ? null : d)), 10_000)
       return true
     } finally {
       setEnviando(false)
+    }
+  }
+
+  async function desfazerUltimo() {
+    if (!desfazer || desfazendo) return
+    setDesfazendo(true)
+    try {
+      const { res, json } = await postLancamento('/api/balcao/desfazer', { produto_ids: desfazer.produto_ids, linhas: desfazer.linhas })
+      setDesfazer(null)
+      if (json.cancelado) return
+      if (!res.ok || json.erro) { mostrarAviso(String(json.erro ?? 'Não foi possível desfazer'), false); return }
+      invalidarEstoqueCache()
+      await carregar(true)
+      navigator.vibrate?.([40, 40, 40])
+      mostrarAviso(json.falhas?.length ? `Desfeito em parte: ${json.falhas[0]}` : 'Desfeito. O estoque voltou.', !json.falhas?.length)
+    } catch {
+      mostrarAviso('Sem conexão. Tente de novo.', false)
+    } finally {
+      setDesfazendo(false)
     }
   }
 
@@ -385,6 +411,17 @@ export default function Balcao() {
       </div>
 
       {/* Aviso rápido */}
+      {desfazer && !aviso && (
+        <div role="status" style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', top: 16, zIndex: 90, maxWidth: 440, width: 'calc(100% - 32px)',
+          background: '#10B981', color: '#fff', borderRadius: 14, padding: '8px 8px 8px 16px', fontWeight: 700, boxShadow: '0 6px 24px rgba(0,0,0,0.3)',
+          display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ flex: 1 }}>{desfazer.texto}</span>
+          <button type="button" onClick={desfazerUltimo} disabled={desfazendo}
+            style={{ minHeight: 44, padding: '0 16px', borderRadius: 10, border: 'none', background: '#fff', color: '#047857', fontWeight: 800, fontSize: 15, cursor: 'pointer', fontFamily: 'inherit' }}>
+            {desfazendo ? 'Desfazendo...' : 'Desfazer'}
+          </button>
+        </div>
+      )}
       {aviso && (
         <div role="status" style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', top: 16, zIndex: 90, maxWidth: 440, width: 'calc(100% - 32px)',
           background: aviso.ok ? '#10B981' : '#EF4444', color: '#fff', borderRadius: 14, padding: '12px 16px', fontWeight: 700, textAlign: 'center', boxShadow: '0 6px 24px rgba(0,0,0,0.3)' }}>

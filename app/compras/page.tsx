@@ -12,8 +12,9 @@ import Icon from '@/app/components/ui/Icon'
 import { D } from '@/app/lib/theme'
 import { useRecarregarAoVoltar } from '@/app/lib/useRecarregarAoVoltar'
 import type { ItemPrevisaoCompra } from '@/app/api/previsao-compras/route'
+import { calcularCompra, diasAteQuinta, type SituacaoCompra } from '@/app/lib/regraCompra'
 
-type Situacao = 'CRITICO' | 'ACABA_ANTES' | 'QUINTA'
+type Situacao = SituacaoCompra
 type Filtro = 'todos' | 'critico' | 'quinta'
 type Item = ItemPrevisaoCompra & { situacao: Situacao; comprar: number }
 type Grupo = { fornecedor: string; itens: Item[] }
@@ -24,40 +25,10 @@ const SITUACAO: Record<Situacao, { texto: string; cor: string; ordem: number }> 
   QUINTA:      { texto: 'Comprar na quinta',     cor: '#F59E0B', ordem: 2 },
 }
 
-// ── Regra da compra (só na tela; a view continua igual) ─────────────────────
-// Quem entra na lista (e com qual status) sai da previsão até a quinta:
-//   previsto_quinta = atual − consumo diário × dias até a quinta (mín. 0)
-//   Crítico (hoje ≤ mínimo) › Acaba antes (previsto = 0) › Comprar na quinta
-//   (previsto − consumo de 7 dias ≤ mínimo). Fora disso, não entra.
-// A quantidade é simples e parte do estoque de HOJE, em qualquer dia:
-//   Com máximo: comprar = máximo − atual, nunca negativo
-//   Sem máximo: comprar = mínimo − atual, no mínimo 1
-// Comprar 0 também não entra na lista.
-
-// Dias até a próxima quinta no fuso da loja (America/Bahia). Na quinta = 0.
-function diasAteQuinta(): number {
-  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bahia' }).format(new Date())
-  const dow = new Date(`${hoje}T12:00:00Z`).getUTCDay() // 0 = domingo … 4 = quinta
-  return (4 - dow + 7) % 7
-}
-
+// Regra da compra (quem entra, status e quantidade): app/lib/regraCompra.ts —
+// a mesma conta do card Compras do Início.
 function calcular(i: ItemPrevisaoCompra, dias: number): Item | null {
-  const atual = Number(i.qtd_atual)
-  const minimo = Number(i.estoque_minimo)
-  const consumo = Number(i.consumo_medio_diario)
-  const maximo = Number(i.qtd_max)
-  const previstoQuinta = Math.max(0, atual - consumo * dias)
-
-  let situacao: Situacao
-  if (atual <= minimo) situacao = 'CRITICO'
-  else if (previstoQuinta <= 0) situacao = 'ACABA_ANTES'
-  else if (previstoQuinta - consumo * 7 <= minimo) situacao = 'QUINTA'
-  else return null
-
-  const comprar = maximo > 0
-    ? Math.max(0, Math.ceil(maximo - atual))
-    : Math.max(1, Math.ceil(minimo - atual))
-  return { ...i, situacao, comprar }
+  return calcularCompra(i, dias)
 }
 
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
