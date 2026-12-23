@@ -14,7 +14,7 @@ const ROTULO_TIPO: Record<string, string> = {
   entrada: 'Entrada de produto',
   saida_uso: 'Saída de uso',
   descarte_vencido: 'Vencido descartado',
-  correcao: 'Correção de contagem',
+  correcao: 'Contagem estava errada',
 }
 
 type LoteAdd = { data_validade: string; quantidade: number }
@@ -30,7 +30,7 @@ export async function PATCH(request: Request) {
   const { produto_id, nova_qtd_atual, nova_qtd_cozinha, tipo, lotes_add, lotes_remover, motivo } = body ?? {}
   // Texto livre do "por que mudou?" — vai para o Histórico (detalhes.motivo)
   const justificativa = typeof motivo === 'string' ? motivo.trim().replace(/\s+/g, ' ').slice(0, 200) : ''
-  const motivoHistorico = [tipo ? ROTULO_TIPO[tipo] : (justificativa ? 'Troca de lugar' : ''), justificativa]
+  const motivoHistorico = [tipo ? ROTULO_TIPO[tipo] : 'Troca de lugar', justificativa]
     .filter(Boolean).join(': ') || null
 
   if (!produto_id || nova_qtd_atual == null) {

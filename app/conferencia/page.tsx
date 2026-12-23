@@ -39,8 +39,6 @@ type MotivoPendente = {
   diff: number
 }
 
-// "Por que mudou?" — mínimo de letras para não passar um "a" qualquer
-const MIN_JUSTIFICATIVA = 3
 
 // Linha do modal de lote ao AUMENTAR: data de validade + quantidade (texto cru
 // do input; parse só na validação). key só serve de chave estável no React.
@@ -97,7 +95,8 @@ export default function Conferencia() {
   const [registrandoMotivo, setRegistrandoMotivo] = useState(false)
   const [tipoMotivoEscolhido, setTipoMotivoEscolhido] = useState<string | null>(null)
   const [justificativa, setJustificativa] = useState('')
-  const justificativaOk = justificativa.trim().length >= MIN_JUSTIFICATIVA
+  // Observação é opcional: o tipo escolhido (Entrada, Contagem errada, Saída...) já vai para o Histórico
+  const [comObservacao, setComObservacao] = useState(false)
   const [linhasEntrada, setLinhasEntrada] = useState<LinhaEntrada[]>([])
   const [qtdSaidaPorLote, setQtdSaidaPorLote] = useState<Record<string, string>>({})
 
@@ -256,6 +255,7 @@ export default function Conferencia() {
     // mesma chamada de conferencia_ajustar. Ver registrarMotivo/finalizarMotivo.
     if (diff !== 0) {
       setJustificativa('')
+      setComObservacao(false)
       setMotivoPendente({ item: editando, novaQtdTotal: total, novaQtdCozinha: cozinha, diff })
       fecharEditar()
       return
@@ -264,6 +264,7 @@ export default function Conferencia() {
     // Só trocou de lugar (principal ↔ cozinha): também pergunta o porquê.
     if (cozinha !== (editando.qtd_cozinha ?? 0)) {
       setJustificativa('')
+      setComObservacao(false)
       setMotivoPendente({ item: editando, novaQtdTotal: total, novaQtdCozinha: cozinha, diff: 0 })
       fecharEditar()
       return
@@ -287,7 +288,7 @@ export default function Conferencia() {
   }
 
   async function registrarMotivo(tipo: string) {
-    if (!motivoPendente || !justificativaOk) return
+    if (!motivoPendente) return
     setFeedback(null)
     const prodId = motivoPendente.item.produtos?.id ?? ''
     const vals = lotesOrdenados(validadesPorProduto[prodId] ?? [])
@@ -372,6 +373,7 @@ export default function Conferencia() {
       // continua aberto com a mensagem visível para o usuário tentar de novo.)
       setMotivoPendente(null)
       setJustificativa('')
+      setComObservacao(false)
       setTipoMotivoEscolhido(null)
       setLinhasEntrada([])
       setQtdSaidaPorLote({})
@@ -559,6 +561,15 @@ export default function Conferencia() {
               </div>
             )}
 
+            {comObservacao ? (
+              <textarea id="justificativa" aria-label="Observação (opcional)" value={justificativa} onChange={(e) => setJustificativa(e.target.value)} maxLength={200} rows={2}
+                placeholder="Observação (opcional)" autoFocus
+                style={{ ...inputStyle, resize: 'none', fontFamily: 'inherit', marginTop: 14 }} />
+            ) : (
+              <button type="button" onClick={() => setComObservacao(true)} style={{ marginTop: 12, background: 'none', border: 'none', color: 'var(--accent-text)', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', padding: '8px 0', minHeight: 44 }}>
+                + Escrever uma observação (opcional)
+              </button>
+            )}
             {feedback && (
               <p style={{ fontSize: 13, textAlign: 'center', fontWeight: 600, marginTop: 12, color: feedback.ok ? '#10B981' : '#EF4444' }}>
                 {feedback.msg}
@@ -806,38 +817,31 @@ export default function Conferencia() {
               )
             })()}
 
-            <label style={labelStyle} htmlFor="justificativa">Por que mudou? (aparece no Histórico)</label>
-            <textarea id="justificativa" value={justificativa} onChange={(e) => setJustificativa(e.target.value)} maxLength={200} rows={2}
-              placeholder="Ex.: contei de novo e tinha 2 a menos; levei para a cozinha para o turno da noite"
-              style={{ ...inputStyle, resize: 'none', fontFamily: 'inherit', marginBottom: justificativaOk ? 16 : 4 }} />
-            {!justificativaOk && (
-              <p style={{ color: D.text2, fontSize: 11, margin: '0 0 16px 2px' }}>Escreva o motivo para liberar os botões.</p>
-            )}
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, opacity: justificativaOk ? 1 : 0.45 }}>
+            <p style={{ color: D.text, fontSize: 14, fontWeight: 700, margin: '0 0 10px' }}>O que aconteceu?</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {motivoPendente.diff === 0 ? (
-                <button onClick={() => finalizarMotivo(null, [], [])} disabled={registrandoMotivo || !justificativaOk} style={botaoMotivo}>
+                <button onClick={() => finalizarMotivo(null, [], [])} disabled={registrandoMotivo} style={botaoMotivo}>
                   <Icon nome="check" size={20} cor="#6366F1" /> Salvar troca de lugar
                 </button>
               ) : motivoPendente.diff < 0 ? (
                 <>
-                  <button onClick={() => registrarMotivo('saida_uso')} disabled={registrandoMotivo || !justificativaOk} style={botaoMotivo}>
+                  <button onClick={() => registrarMotivo('saida_uso')} disabled={registrandoMotivo} style={botaoMotivo}>
                     <Icon nome="minus" size={20} cor="#EF4444" /> Saída normal de uso
                   </button>
-                  <button onClick={() => registrarMotivo('descarte_vencido')} disabled={registrandoMotivo || !justificativaOk} style={botaoMotivo}>
+                  <button onClick={() => registrarMotivo('descarte_vencido')} disabled={registrandoMotivo} style={botaoMotivo}>
                     <Icon nome="trash" size={20} cor="#F97316" /> Produto vencido descartado
                   </button>
-                  <button onClick={() => registrarMotivo('correcao')} disabled={registrandoMotivo || !justificativaOk} style={botaoMotivo}>
-                    <Icon nome="edit" size={20} cor="#6366F1" /> Correção de contagem
+                  <button onClick={() => registrarMotivo('correcao')} disabled={registrandoMotivo} style={botaoMotivo}>
+                    <Icon nome="edit" size={20} cor="#6366F1" /> Contagem estava errada
                   </button>
                 </>
               ) : (
                 <>
-                  <button onClick={() => registrarMotivo('entrada')} disabled={registrandoMotivo || !justificativaOk} style={botaoMotivo}>
+                  <button onClick={() => registrarMotivo('entrada')} disabled={registrandoMotivo} style={botaoMotivo}>
                     <Icon nome="plus" size={20} cor="#10B981" /> Entrada de produto
                   </button>
-                  <button onClick={() => registrarMotivo('correcao')} disabled={registrandoMotivo || !justificativaOk} style={botaoMotivo}>
-                    <Icon nome="edit" size={20} cor="#6366F1" /> Correção de contagem
+                  <button onClick={() => registrarMotivo('correcao')} disabled={registrandoMotivo} style={botaoMotivo}>
+                    <Icon nome="edit" size={20} cor="#6366F1" /> Contagem estava errada
                   </button>
                 </>
               )}
@@ -850,7 +854,7 @@ export default function Conferencia() {
             {registrandoMotivo && (
               <p style={{ color: D.text2, fontSize: 12, textAlign: 'center', marginTop: 12 }}>Registrando...</p>
             )}
-            <button type="button" onClick={() => { setMotivoPendente(null); setJustificativa(''); setFeedback(null) }} disabled={registrandoMotivo}
+            <button type="button" onClick={() => { setMotivoPendente(null); setJustificativa(''); setComObservacao(false); setFeedback(null) }} disabled={registrandoMotivo}
               style={{ width: '100%', marginTop: 14, padding: '12px', borderRadius: 16, background: 'transparent', color: D.text2, border: `1px solid ${D.border}`, fontSize: 14, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
               Cancelar (não muda nada)
             </button>

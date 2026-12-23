@@ -199,12 +199,21 @@ export default function Balcao() {
         return
       }
       if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return
-      b.texto = agora - b.ultimo > GAP_LEITOR_MS ? e.key : b.texto + e.key
+      const rapido = agora - b.ultimo <= GAP_LEITOR_MS
+      b.texto = rapido ? b.texto + e.key : e.key
       b.ultimo = agora
+      // Digitou fora de qualquer campo (teclado ou leitor): já vai para a busca,
+      // sem precisar tocar na barra de cima.
+      if (!emCampo && !aberto && buscaRef.current) {
+        e.preventDefault()
+        const campo = buscaRef.current
+        setBusca((atual) => (rapido ? atual : '') + e.key)
+        campo.focus({ preventScroll: true })
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [porCodigo, lotesDe])
+  }, [porCodigo, lotesDe, aberto])
 
   function enterNaBusca(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== 'Enter') return
@@ -212,7 +221,9 @@ export default function Balcao() {
     const termo = busca.trim()
     if (!termo) return
     if (/^\d{4,}$/.test(termo)) { porCodigo(termo); setBusca(''); return }
-    if (filtrados.length === 1) escolher(filtrados[0])
+    if (filtrados.length === 1) { escolher(filtrados[0]); return }
+    // Código de barras com letras (lido pelo leitor) que não bate com nenhum nome
+    if (filtrados.length === 0 && /^\S{4,}$/.test(termo)) { porCodigo(termo); setBusca('') }
   }
 
   const filtrados = useMemo(() => {
@@ -338,7 +349,7 @@ export default function Balcao() {
       {/* Busca */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: D.card, border: `1px solid ${D.border}`, borderRadius: 16, padding: '0 14px', marginBottom: 12 }}>
         <Icon nome="search" size={18} cor="var(--text2)" />
-        <input ref={buscaRef} value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={enterNaBusca}
+        <input ref={buscaRef} autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={enterNaBusca}
           placeholder="Buscar pelo nome ou bipar…" aria-label="Buscar produto" inputMode="search" enterKeyHint="search"
           style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', color: D.text, fontSize: 16, padding: '14px 0', fontFamily: 'inherit' }} />
         {busca && <button type="button" onClick={() => setBusca('')} aria-label="Limpar busca" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: D.text2 }}><Icon nome="close" size={18} /></button>}
