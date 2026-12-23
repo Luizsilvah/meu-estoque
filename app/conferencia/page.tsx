@@ -561,15 +561,6 @@ export default function Conferencia() {
               </div>
             )}
 
-            {comObservacao ? (
-              <textarea id="justificativa" aria-label="Observação (opcional)" value={justificativa} onChange={(e) => setJustificativa(e.target.value)} maxLength={200} rows={2}
-                placeholder="Observação (opcional)" autoFocus
-                style={{ ...inputStyle, resize: 'none', fontFamily: 'inherit', marginTop: 14 }} />
-            ) : (
-              <button type="button" onClick={() => setComObservacao(true)} style={{ marginTop: 12, background: 'none', border: 'none', color: 'var(--accent-text)', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', padding: '8px 0', minHeight: 44 }}>
-                + Escrever uma observação (opcional)
-              </button>
-            )}
             {feedback && (
               <p style={{ fontSize: 13, textAlign: 'center', fontWeight: 600, marginTop: 12, color: feedback.ok ? '#10B981' : '#EF4444' }}>
                 {feedback.msg}
@@ -846,6 +837,15 @@ export default function Conferencia() {
                 </>
               )}
             </div>
+            {comObservacao ? (
+              <textarea id="justificativa" aria-label="Observação (opcional)" value={justificativa} onChange={(e) => setJustificativa(e.target.value)} maxLength={200} rows={2}
+                placeholder="Observação (opcional)" autoFocus
+                style={{ ...inputStyle, resize: 'none', fontFamily: 'inherit', marginTop: 14 }} />
+            ) : (
+              <button type="button" onClick={() => setComObservacao(true)} style={{ marginTop: 12, background: 'none', border: 'none', color: 'var(--accent-text)', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', padding: '8px 0', minHeight: 44 }}>
+                + Escrever uma observação (opcional)
+              </button>
+            )}
             {feedback && (
               <p style={{ fontSize: 13, textAlign: 'center', fontWeight: 600, marginTop: 12, color: feedback.ok ? '#10B981' : '#EF4444' }}>
                 {feedback.msg}
