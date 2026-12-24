@@ -25,7 +25,7 @@ import EscolhaLocal, { type Local } from '@/app/components/ui/EscolhaLocal'
 import BarcodeCameraButton from '@/app/components/BarcodeCameraButton'
 import ModalLotes, { type LoteAdd, type LoteRemover } from '@/app/components/ModalLotes'
 import { buscarEstoque, invalidarEstoqueCache } from '@/app/lib/estoqueCache'
-import { type Validade, formatarDataCurta, controlaValidade } from '@/app/lib/validades'
+import { type Validade, formatarDataCurta, controlaValidade, lotesDoLugar } from '@/app/lib/validades'
 import { postLancamento } from '@/app/lib/envioSeguro'
 import { FUNCOES, podeAcessar } from '@/app/lib/permissoes'
 
@@ -52,6 +52,8 @@ type Linha = {
   lotesRemover?: LoteRemover[]
   /** validade conferida para esta quantidade */
   validadeOk: boolean
+  /** pegou validade fora da ordem e confirmou: data da que vencia antes */
+  foraDaOrdem?: string | null
   erro?: string
 }
 
@@ -63,7 +65,10 @@ const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, 
 const outro = (l: Local): Local => (l === 'principal' ? 'cozinha' : 'principal')
 const principalDe = (i: Item) => i.qtd_atual - (i.qtd_cozinha ?? 0)
 const disponivel = (i: Item, l: Local) => (l === 'cozinha' ? i.qtd_cozinha ?? 0 : principalDe(i))
-const precisaValidade = (i: Item | undefined, acao: Acao) => acao !== 'transferencia' && controlaValidade(i?.produtos)
+/** Entrada pede validade sempre (produto com validade); saída e transferência,
+ *  quando tem lote no lugar de onde sai (ninguém escolhe por elas). */
+const precisaValidade = (i: Item | undefined, acao: Acao, local: Local, vs: Validade[]) =>
+  controlaValidade(i?.produtos) && (acao === 'entrada' || lotesDoLugar(vs, local).length > 0)
 let seq = 0
 const novaKey = () => `l${Date.now()}-${seq++}`
 
@@ -241,10 +246,12 @@ export default function Balcao() {
     setEnviando(true)
     try {
       const corpo = linhas.map((l) => l.acao === 'transferencia'
-        ? { key: l.key, tipo: 'transferencia', produto_id: l.produto_id, quantidade: l.qtd, destino: outro(l.local) }
+        ? { key: l.key, tipo: 'transferencia', produto_id: l.produto_id, quantidade: l.qtd, destino: outro(l.local),
+            ...(l.lotesRemover ? { lotes_remover: l.lotesRemover } : {}), fora_da_ordem: l.foraDaOrdem ?? null }
         : {
             key: l.key, tipo: l.acao, produto_id: l.produto_id, quantidade: l.qtd, local: l.local,
             ...(l.acao === 'entrada' ? { lotes_add: l.lotesAdd ?? [] } : l.lotesRemover ? { lotes_remover: l.lotesRemover } : {}),
+            fora_da_ordem: l.acao === 'saida' ? l.foraDaOrdem ?? null : null,
           })
       const { res, json } = await postLancamento('/api/lancamento-rapido/lancar', { itens: corpo })
       if (json.cancelado) return false
@@ -297,20 +304,20 @@ export default function Balcao() {
     const qtd = Math.floor(Number(aberto.qtd))
     if (!item || !(qtd > 0)) return
     const linha: Linha = { key: novaKey(), produto_id: item.produto_id, acao: aberto.acao, qtd, local: aberto.local, validadeOk: false }
-    if (precisaValidade(item, aberto.acao)) { setLotesDe({ linha, depois: 'enviar-uma' }); return }
+    if (precisaValidade(item, aberto.acao, aberto.local, validades[item.produto_id] ?? [])) { setLotesDe({ linha, depois: 'enviar-uma' }); return }
     enviar([linha]).then((ok) => { if (ok) setAberto(null) })
   }
 
   // "Juntar vários": pede a validade das linhas que faltam, uma por vez, e lança
   function lancarCarrinho(c = carrinho) {
-    const falta = c.find((l) => !l.validadeOk && precisaValidade(porId.get(l.produto_id), l.acao))
+    const falta = c.find((l) => !l.validadeOk && precisaValidade(porId.get(l.produto_id), l.acao, l.local, validades[l.produto_id] ?? []))
     if (falta) { setLotesDe({ linha: falta, depois: 'seguir-carrinho' }); return }
     enviar(c).then((ok) => { if (ok) setRevisando(false) })
   }
 
-  function validadeConfirmada(lotesAdd: LoteAdd[], lotesRemover: LoteRemover[]) {
+  function validadeConfirmada(lotesAdd: LoteAdd[], lotesRemover: LoteRemover[], foraDaOrdem?: string | null) {
     if (!lotesDe) return
-    const linha: Linha = { ...lotesDe.linha, lotesAdd, lotesRemover, validadeOk: true, erro: undefined }
+    const linha: Linha = { ...lotesDe.linha, lotesAdd, lotesRemover, foraDaOrdem: foraDaOrdem ?? null, validadeOk: true, erro: undefined }
     const depois = lotesDe.depois
     setLotesDe(null)
     if (depois === 'enviar-uma') { enviar([linha]).then((ok) => { if (ok) setAberto(null) }); return }
@@ -320,7 +327,7 @@ export default function Balcao() {
   }
 
   function mudarLinha(key: string, mudar: Partial<Linha>) {
-    setCarrinho((c) => c.map((l) => (l.key === key ? { ...l, ...mudar, validadeOk: false, lotesAdd: undefined, lotesRemover: undefined, erro: undefined } : l)))
+    setCarrinho((c) => c.map((l) => (l.key === key ? { ...l, ...mudar, validadeOk: false, lotesAdd: undefined, lotesRemover: undefined, foraDaOrdem: null, erro: undefined } : l)))
   }
 
   const problemaLinha = (l: Linha): string | null => {
@@ -475,7 +482,7 @@ export default function Balcao() {
               <button type="button" onClick={confirmarUm} disabled={enviando || qtdAberto < 1 || excedeu}
                 style={{ width: '100%', marginTop: 16, padding: 16, borderRadius: 16, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 16, fontWeight: 800,
                   background: COR[aberto.acao], color: '#fff', opacity: enviando || qtdAberto < 1 || excedeu ? 0.5 : 1 }}>
-                {enviando ? 'Lançando…' : precisaValidade(itemAberto, aberto.acao) ? 'Continuar — validade' : `Confirmar ${NOME[aberto.acao].toLowerCase()}`}
+                {enviando ? 'Lançando…' : precisaValidade(itemAberto, aberto.acao, aberto.local, validades[itemAberto.produto_id] ?? []) ? 'Continuar — validade' : `Confirmar ${NOME[aberto.acao].toLowerCase()}`}
               </button>
               {acoesPermitidas.length > 1 && (
                 <button type="button" onClick={() => setAberto({ ...aberto, acao: null })} style={{ ...botaoSecundario, marginTop: 10 }}>Trocar ação</button>
@@ -493,7 +500,7 @@ export default function Balcao() {
             {carrinho.map((l) => {
               const item = porId.get(l.produto_id)
               const prob = problemaLinha(l)
-              const pedeVal = precisaValidade(item, l.acao)
+              const pedeVal = precisaValidade(item, l.acao, l.local, validades[l.produto_id] ?? [])
               return (
                 <div key={l.key} style={{ border: `1px solid ${l.erro || prob ? '#EF4444' : D.border}`, borderRadius: 14, padding: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -547,9 +554,11 @@ export default function Balcao() {
             produtoNome={item?.produtos?.nome ?? ''}
             unidade={item?.produtos?.unidade ?? 'un'}
             delta={entrada ? linha.qtd : -linha.qtd}
-            validades={validades[linha.produto_id] ?? []}
-            titulo={entrada ? `Entrada${linha.local === 'cozinha' ? ' na cozinha' : ''} — qual a validade?` : `Retirada${linha.local === 'cozinha' ? ' da cozinha' : ''} — de qual validade?`}
-            textoConfirmar={lotesDe.depois === 'enviar-uma' ? (entrada ? 'Lançar entrada' : 'Lançar retirada') : 'Confirmar validade'}
+            validades={lotesDoLugar(validades[linha.produto_id] ?? [], linha.local)}
+            titulo={entrada ? `Entrada${linha.local === 'cozinha' ? ' na cozinha' : ''} — qual a validade?`
+              : linha.acao === 'transferencia' ? `Vai para ${linha.local === 'principal' ? 'a cozinha' : 'o principal'} — qual validade você levou?`
+              : `Retirada${linha.local === 'cozinha' ? ' da cozinha' : ''} — de qual validade?`}
+            textoConfirmar={lotesDe.depois === 'enviar-uma' ? (entrada ? 'Lançar entrada' : linha.acao === 'transferencia' ? 'Lançar transferência' : 'Lançar retirada') : 'Confirmar validade'}
             corConfirmar={COR[linha.acao]}
             salvando={enviando}
             feedback={null}

@@ -4,8 +4,12 @@
 // da Conferência (app/conferencia/page.tsx):
 //   delta > 0 → N linhas data+qtd (pode somar num lote existente); a soma tem
 //               que bater com o delta. Produto sem nenhum lote: data opcional.
-//   delta < 0 → quanto sai de cada lote, já pré-preenchido em FEFO. Se os lotes
-//               somam menos que o delta, tira tudo dos lotes e o resto sai sem lote.
+//   delta < 0 → quanto sai de cada lote. A pessoa marca o que PEGOU (não vem
+//               preenchido, a não ser que só tenha 1 lote ou preencherFefo). Se
+//               ela pegar um lote que vence depois de outro que ainda tem, avisa
+//               e pergunta se pegou o certo (Trocar / Peguei esta mesmo). Se os
+//               lotes somam menos que o delta, o resto sai sem lote.
+//               Quem chama passa só os lotes do lugar (lotesDoLugar).
 // Só monta a lista; quem chama grava (movimentacao_registrar / conferencia_ajustar).
 // exigirData (data obrigatória mesmo sem lotes): toda entrada da Movimentação,
 // do Scanner, do Lançamento rápido, o aumento no "Editar produto" e a
@@ -15,7 +19,7 @@
 import { useState } from 'react'
 
 import { D } from '@/app/lib/theme'
-import { Validade, diasAteVencer } from '@/app/lib/validades'
+import { Validade, diasAteVencer, NOME_LUGAR } from '@/app/lib/validades'
 import CampoData from '@/app/components/ui/CampoData'
 
 export type LoteAdd = { data_validade: string; quantidade: number }
@@ -42,7 +46,7 @@ const labelStyle: React.CSSProperties = { display: 'block', fontSize: 12, fontWe
 export default function ModalLotes({
   produtoNome, unidade, delta, validades, titulo, textoConfirmar = 'Salvar', corConfirmar = '#6366F1',
   salvando, feedback, onVoltar, onConfirmar,
-  exigirData = false, lotesIniciaisAdd, lotesIniciaisRemover, textoAdicionar = '+ adicionar lote',
+  exigirData = false, lotesIniciaisAdd, lotesIniciaisRemover, textoAdicionar = '+ adicionar lote', preencherFefo = false,
 }: {
   produtoNome: string
   unidade: string
@@ -54,7 +58,8 @@ export default function ModalLotes({
   salvando: boolean
   feedback: { msg: string; ok: boolean } | null
   onVoltar: () => void
-  onConfirmar: (lotesAdd: LoteAdd[], lotesRemover: LoteRemover[]) => void
+  /** foraDaOrdem: data (dd/mm/aaaa) do lote que vencia antes, quando a pessoa confirmou que pegou outro. */
+  onConfirmar: (lotesAdd: LoteAdd[], lotesRemover: LoteRemover[], foraDaOrdem?: string | null) => void
   /** Entrada: data obrigatória mesmo se o produto ainda não tem lotes. */
   exigirData?: boolean
   /** Entrada: abre com estas linhas (quantidade 0 = em branco) e uma linha a mais com o que faltar. */
@@ -62,6 +67,8 @@ export default function ModalLotes({
   /** Saída: abre com estes lotes em vez do FEFO. */
   lotesIniciaisRemover?: LoteRemover[]
   textoAdicionar?: string
+  /** Saída: já abre marcando o que vence primeiro (Editar produto). Padrão: só com 1 lote. */
+  preencherFefo?: boolean
 }) {
   const aumenta = delta > 0
   const alvo = Math.abs(delta)
@@ -85,6 +92,8 @@ export default function ModalLotes({
     }
     let restante = alvo
     const mapa: Record<string, string> = {}
+    // Sem FEFO automático: a pessoa diz o que pegou. Com 1 lote só, não tem o que escolher.
+    if (!preencherFefo && vals.length > 1) return mapa
     for (const v of vals) {
       const tira = Math.min(v.quantidade, restante)
       mapa[v.id] = tira > 0 ? String(tira) : ''
@@ -135,6 +144,34 @@ export default function ModalLotes({
     else if (soma > alvoContador) motivoBloqueio = `Os lotes passam ${soma - alvoContador} ${unidade} do total.`
   }
 
+  // Pegou de um lote que vence depois enquanto outro, que vence antes, ainda tem?
+  const [confirmarOrdem, setConfirmarOrdem] = useState(false)
+  let loteAntes: Validade | null = null
+  if (!aumenta) {
+    const escolhidos = vals.filter((v) => parseQtd(qtdSaidaPorLote[v.id] ?? '') > 0)
+    const ultimaEscolhida = escolhidos.length ? escolhidos[escolhidos.length - 1].data_validade : null
+    if (ultimaEscolhida) {
+      loteAntes = vals.find((v) => v.data_validade < ultimaEscolhida && Math.min(parseQtd(qtdSaidaPorLote[v.id] ?? ''), v.quantidade) < v.quantidade) ?? null
+    }
+  }
+
+  function trocarParaFefo() {
+    let restante = alvo
+    const mapa: Record<string, string> = {}
+    for (const v of vals) {
+      const tira = Math.min(v.quantidade, restante)
+      mapa[v.id] = tira > 0 ? String(tira) : ''
+      restante -= tira
+    }
+    setQtdSaidaPorLote(mapa)
+    setConfirmarOrdem(false)
+  }
+
+  function confirmar() {
+    if (loteAntes && !confirmarOrdem) { setConfirmarOrdem(true); return }
+    onConfirmar(lotesAdd, lotesRemover, loteAntes ? formatarData(loteAntes.data_validade) : null)
+  }
+
   const podeSalvar = !motivoBloqueio && !salvando
   const contadorOk = soma === alvoContador
 
@@ -170,7 +207,7 @@ export default function ModalLotes({
         </p>
 
         {!aumenta && !semControle && (
-          <p style={{ color: '#F97316', fontSize: 12, fontWeight: 700, marginBottom: 12 }}>📋 Já sugerido: o lote que vence primeiro sai primeiro</p>
+          <p style={{ color: D.text2, fontSize: 12, fontWeight: 600, marginBottom: 12 }}>Coloque quanto saiu de cada validade que você pegou. <b style={{ color: '#6366F1' }}>VENCE 1º</b> = a que deve sair primeiro.</p>
         )}
 
         {aumenta ? (
@@ -238,9 +275,11 @@ export default function ModalLotes({
                   <div style={{ minWidth: 0 }}>
                     <p style={{ color: cor, fontSize: 14, fontWeight: 700, margin: 0 }}>
                       {formatarData(v.data_validade)}{vencido ? ' · Vencido' : ''}
-                      {idx === 0 && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 800, padding: '1px 5px', borderRadius: 5, background: '#6366F1', color: '#fff', verticalAlign: 'middle' }}>FEFO</span>}
+                      {idx === 0 && vals.length > 1 && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 800, padding: '1px 5px', borderRadius: 5, background: '#6366F1', color: '#fff', verticalAlign: 'middle' }}>VENCE 1º</span>}
                     </p>
-                    <p style={{ color: D.text2, fontSize: 12, margin: '2px 0 0' }}>Lote tem {v.quantidade} {unidade}</p>
+                    <p style={{ color: D.text2, fontSize: 12, margin: '2px 0 0' }}>
+                      Lote tem {v.quantidade} {unidade}{v.local ? ` · ${NOME_LUGAR[v.local]}` : v.local === null ? ' · lugar não definido' : ''}
+                    </p>
                   </div>
                   <input type="number" min="0" max={v.quantidade} step="1" inputMode="numeric" placeholder="0" disabled={salvando}
                     value={qtdSaidaPorLote[v.id] ?? ''}
@@ -249,6 +288,7 @@ export default function ModalLotes({
                       // Não deixa passar do que o lote tem.
                       const val = raw === '' ? '' : String(Math.min(parseQtd(raw), v.quantidade))
                       setQtdSaidaPorLote((prev) => ({ ...prev, [v.id]: val }))
+                      setConfirmarOrdem(false)
                     }}
                     style={{ ...campoStyle, background: D.card, textAlign: 'center', fontWeight: 700 }} />
                 </div>
@@ -266,12 +306,31 @@ export default function ModalLotes({
         </div>
         {aviso && <p style={{ color: '#F59E0B', fontSize: 12, fontWeight: 600, marginTop: 8 }}>⚠️ {aviso}</p>}
 
+        {confirmarOrdem && loteAntes && (
+          <div role="alert" style={{ marginTop: 14, padding: '12px 14px', borderRadius: 14, border: '1px solid rgba(249,115,22,0.5)', background: 'rgba(249,115,22,0.1)' }}>
+            <p style={{ color: '#F97316', fontSize: 14, fontWeight: 800, margin: 0 }}>⚠️ Tem validade que vence antes</p>
+            <p style={{ color: D.text, fontSize: 13, margin: '4px 0 10px' }}>
+              O lote de <b>{formatarData(loteAntes.data_validade)}</b> ({loteAntes.quantidade} {unidade}) vence primeiro e deve sair antes. Você pegou a validade certa?
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <button type="button" onClick={trocarParaFefo} disabled={salvando}
+                style={{ padding: '12px 8px', borderRadius: 12, border: 'none', background: '#6366F1', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                Trocar para {formatarData(loteAntes.data_validade).slice(0, 5)}
+              </button>
+              <button type="button" onClick={() => onConfirmar(lotesAdd, lotesRemover, formatarData(loteAntes!.data_validade))} disabled={!podeSalvar}
+                style={{ padding: '12px 8px', borderRadius: 12, border: '1px solid #F97316', background: 'none', color: '#F97316', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                Peguei esta mesmo
+              </button>
+            </div>
+          </div>
+        )}
+
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 8, marginTop: 16 }}>
           <button type="button" onClick={onVoltar} disabled={salvando}
             style={{ padding: '14px', borderRadius: 16, border: `1px solid ${D.border}`, background: 'none', color: D.text2, fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
             Voltar
           </button>
-          <button type="button" onClick={() => onConfirmar(lotesAdd, lotesRemover)} disabled={!podeSalvar}
+          <button type="button" onClick={confirmar} disabled={!podeSalvar || confirmarOrdem}
             style={{ padding: '14px', borderRadius: 16, background: corConfirmar, color: '#fff', border: 'none', fontSize: 15, fontWeight: 700, cursor: podeSalvar ? 'pointer' : 'not-allowed', opacity: podeSalvar ? 1 : 0.5 }}>
             {salvando ? 'Salvando...' : textoConfirmar}
           </button>

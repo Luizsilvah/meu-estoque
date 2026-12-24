@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   const admin = createSupabaseAdmin()
   const { data, error } = await admin
     .from('validades')
-    .select('id, produto_id, data_validade, quantidade')
+    .select('id, produto_id, data_validade, quantidade, local')
     .eq('produto_id', produto_id)
     .order('data_validade', { ascending: true })
 

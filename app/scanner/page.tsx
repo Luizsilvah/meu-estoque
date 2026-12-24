@@ -10,7 +10,7 @@ import Icon from '@/app/components/ui/Icon'
 import EscolhaLocal, { type Local } from '@/app/components/ui/EscolhaLocal'
 import { invalidarEstoqueCache } from '@/app/lib/estoqueCache'
 import ModalLotes, { type LoteAdd, type LoteRemover } from '@/app/components/ModalLotes'
-import { controlaValidade, type Validade } from '@/app/lib/validades'
+import { controlaValidade, lotesDoLugar, type Validade } from '@/app/lib/validades'
 import { FUNCOES, podeAcessar } from '@/app/lib/permissoes'
 import { postLancamento } from '@/app/lib/envioSeguro'
 
@@ -142,12 +142,12 @@ export default function Scanner() {
   }
 
   // Passo 2: grava tudo pela RPC movimentacao_registrar (via /api/movimentacao).
-  async function registrar(lotesAdd: LoteAdd[], lotesRemover: LoteRemover[]) {
+  async function registrar(lotesAdd: LoteAdd[], lotesRemover: LoteRemover[], foraDaOrdem?: string | null) {
     if (!modalLotes) return
     const { produto: prod, tipo, quantidade: qtd, local } = modalLotes
     setSalvando(true); setFeedback(null)
     try {
-      const { res, json } = await postLancamento('/api/movimentacao', { produto_id: prod.produto_id, tipo, quantidade: qtd, local, lotes_add: lotesAdd, lotes_remover: lotesRemover })
+      const { res, json } = await postLancamento('/api/movimentacao', { produto_id: prod.produto_id, tipo, quantidade: qtd, local, lotes_add: lotesAdd, lotes_remover: lotesRemover, fora_da_ordem: foraDaOrdem ?? null })
       if (!res.ok || json.erro) {
         setFeedback({ msg: json.erro ?? 'Erro ao salvar', ok: false })
         return
@@ -408,7 +408,7 @@ export default function Scanner() {
           produtoNome={modalLotes.produto.nome}
           unidade={modalLotes.produto.unidade}
           delta={modalLotes.tipo === 'entrada' ? modalLotes.quantidade : -modalLotes.quantidade}
-          validades={modalLotes.validades}
+          validades={lotesDoLugar(modalLotes.validades, modalLotes.local)}
           titulo={modalLotes.tipo === 'entrada' ? 'Entrada — validade das unidades' : 'Saída — de quais lotes?'}
           textoConfirmar={modalLotes.tipo === 'entrada' ? 'Registrar entrada' : 'Confirmar saída'}
           corConfirmar={modalLotes.tipo === 'entrada' ? ENTRADA : SAIDA}

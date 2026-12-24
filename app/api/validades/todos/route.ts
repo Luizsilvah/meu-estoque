@@ -8,7 +8,7 @@ export async function GET() {
   const [{ data, error }, { data: semControle, error: erroProdutos }] = await Promise.all([
     admin
       .from('validades')
-      .select('id, produto_id, data_validade, quantidade')
+      .select('id, produto_id, data_validade, quantidade, local')
       .order('data_validade', { ascending: true }),
     admin.from('produtos').select('id').eq('controla_validade', false),
   ])

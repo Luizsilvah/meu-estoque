@@ -1,5 +1,6 @@
 import { createSupabaseAdmin } from '@/app/lib/supabase-admin'
 import { exigirPermissao, usuarioLogado } from '@/app/lib/exigirPermissao'
+import { motivoForaDaOrdem } from '@/app/lib/foraDaOrdem'
 import { comIdempotencia, lancamentoRepetido, respostaRepetido } from '@/app/lib/idempotencia'
 
 type ResultadoTransferir = { qtd_atual: number; qtd_cozinha: number }
@@ -9,7 +10,12 @@ export async function POST(request: Request) {
   if (!user) return Response.json({ erro: 'Não autenticado' }, { status: 401 })
   const negado = await exigirPermissao(user, ['transferencia', 'estoque'])
   if (negado) return negado
-  let body: { produto_id: string; quantidade: number; direction?: 'cozinha' | 'principal'; confirmar_repeticao?: boolean }
+  let body: {
+    produto_id: string; quantidade: number; direction?: 'cozinha' | 'principal'; confirmar_repeticao?: boolean
+    /** lotes do lugar de ORIGEM que vão junto [{validade_id, quantidade}] */
+    lotes?: { validade_id: string; quantidade: number }[] | null
+    fora_da_ordem?: string | null
+  }
   try { body = await request.json() } catch {
     return Response.json({ erro: 'Body inválido' }, { status: 400 })
   }
@@ -22,7 +28,7 @@ export async function POST(request: Request) {
   // Mesmo envio não grava duas vezes (ver app/lib/idempotencia.ts)
   return comIdempotencia(request, 'transferir', user.id, async () => {
 
-  const supabase = createSupabaseAdmin({ usuarioId: user.id, origem: 'transferencia' })
+  const supabase = createSupabaseAdmin({ usuarioId: user.id, origem: 'transferencia', motivo: motivoForaDaOrdem(body.fora_da_ordem) })
 
   // Mesma pessoa, mesmo produto, mesma quantidade e direção há menos de 3 min: pergunta antes
   if (!confirmar_repeticao) {
@@ -42,11 +48,14 @@ export async function POST(request: Request) {
       p_produto_id: produto_id,
       p_quantidade: quantidade,
       p_direction: direction,
+      // Lotes escolhidos mudam de lugar junto (null = app antigo: só a quantidade)
+      p_lotes: Array.isArray(body.lotes) ? body.lotes : null,
     })
     .single<ResultadoTransferir>()
 
   if (erro || !resultado) {
-    const status = erro?.code === 'ESTK1' ? 404 : erro?.code === 'ESTK2' ? 400 : 500
+    const code = erro?.code ?? ''
+    const status = code === 'ESTK1' ? 404 : code === 'ESTK2' || code.startsWith('MOV') || code.startsWith('CNF') ? 400 : 500
     return Response.json({ erro: erro?.message ?? 'Erro ao transferir' }, { status })
   }
 

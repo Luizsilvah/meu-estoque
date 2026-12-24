@@ -24,7 +24,7 @@ import type { ItemLog } from '@/app/lib/lancamentoRapidoLog'
 import { D } from '@/app/lib/theme'
 import { buscarEstoque, invalidarEstoqueCache } from '@/app/lib/estoqueCache'
 import { FUNCOES, podeAcessar, type Permissoes } from '@/app/lib/permissoes'
-import { Validade, diasAteVencer, controlaValidade } from '@/app/lib/validades'
+import { Validade, diasAteVencer, controlaValidade, lotesDoLugar } from '@/app/lib/validades'
 import ModalLotes, { type LoteAdd, type LoteRemover } from '@/app/components/ModalLotes'
 import {
   interpretarLancamento, buscarProdutos, chaveApelido, normalizar,
@@ -58,8 +58,10 @@ type ItemLista = {
    * lança com a soma = quantidade. quantidade 0 = data ainda sem quantidade.
    */
   lotes_add: LoteAdd[]
-  /** Saída com lotes escolhidos no ModalLotes; null = FEFO automático. */
+  /** Saída / transferência: lotes que a pessoa escolheu (do lugar de onde sai). null = ainda não escolheu. */
   lotes_remover: LoteRemover[] | null
+  /** Escolheu validade fora da ordem e confirmou: data da que vencia antes (vai para o Histórico). */
+  fora_da_ordem?: string | null
   /** Pergunta do tipo quando o texto deixou em aberto ("devolvi" sem lugar). */
   duvida_tipo: string | null
   /** Frase inteira enviada na caixa de texto (vai para o histórico). */
@@ -78,9 +80,9 @@ type Analise = {
   lotes: { data: string; quantidade: number }[]
   /** Entrada que controla validade: quantidade − soma dos lotes (>0 faltam, <0 passam). */
   faltaValidade: number
-  /** Saída: lotes escolhidos à mão não batem mais → vai pelo FEFO automático. */
+  /** Saída/transferência: os lotes escolhidos não batem mais (quantidade ou lugar mudou) → escolher de novo. */
   lotesManuaisDescartados: boolean
-  /** Lotes do produto antes deste item (já descontadas as saídas anteriores da lista). */
+  /** Lotes que este item pode usar (do lugar de onde sai), já descontado o que a lista usou antes. */
   validadesAntes: Validade[]
   temLotes: boolean
   /** produtos.controla_validade — false: sem campo de validade e sem lotes. */
@@ -165,6 +167,8 @@ function lotesComQuantidade(lotes: LoteAdd[], antiga: number, nova: number): Lot
 
 /** Texto da pendência de validade (card e editor). */
 function textoValidade(item: ItemLista, falta: number, un: string): string {
+  if (item.tipo === 'saida') return 'Escolha de qual validade saiu'
+  if (item.tipo === 'transferencia') return 'Escolha qual validade foi levada'
   if (!item.lotes_add.length) return 'Informe a validade'
   if (falta > 0) return `Faltam ${falta} ${un} sem validade`
   if (falta < 0) return `Os lotes passam ${-falta} ${un} da quantidade`
@@ -243,7 +247,10 @@ function analisar(
     const reais = controla ? validadesPorProduto[produto.produto_id] ?? [] : []
     const temLotes = reais.length > 0
     const vals = lotesDe(produto.produto_id)
-    const validadesAntes = vals.filter((v) => v.quantidade > 0).map((v) => ({ ...v }))
+    const origemItem: Local = item.tipo === 'transferencia' ? (item.destino === 'cozinha' ? 'principal' : 'cozinha') : item.local
+    // Entrada: lotes do lugar onde entra (para "somar num lote existente"); saída/transf.: de onde sai.
+    // Lote "simulado" (levado por uma transferência anterior desta lista) ainda não existe no banco.
+    const validadesAntes = lotesDoLugar(vals.filter((v) => v.quantidade > 0 && !v.id.startsWith('sim-')), origemItem).map((v) => ({ ...v }))
     const q = qtdDe(produto)
     const un = produto.produtos?.unidade ?? 'un'
     const lotes: { data: string; quantidade: number }[] = []
@@ -251,34 +258,27 @@ function analisar(
     let faltaValidade = 0
     let lotesManuaisDescartados = false
 
+    // Saída e transferência: a pessoa escolhe de qual validade (só lotes do lugar de onde sai).
+    // Nada é escolhido sozinho; se mudou algo e não bate mais, pede de novo.
+    const escolherLotes = (origem: Local) => {
+      const doLugar = lotesDoLugar(vals.filter((v) => v.quantidade > 0), origem)
+      const alvo = Math.min(item.quantidade, doLugar.reduce((s, v) => s + v.quantidade, 0))
+      if (!controla || alvo === 0) return
+      const ok = !!item.lotes_remover
+        && item.lotes_remover.every((r) => r.quantidade > 0 && (doLugar.find((v) => v.id === r.validade_id)?.quantidade ?? 0) >= r.quantidade)
+        && item.lotes_remover.reduce((s, r) => s + r.quantidade, 0) === alvo
+      if (item.lotes_remover && !ok) { lotesManuaisDescartados = true; avisos.push('A validade escolhida não bate mais — escolha de novo') }
+      if (!ok) { pendencias.push('validade'); return }
+      for (const r of item.lotes_remover!) {
+        const v = doLugar.find((x) => x.id === r.validade_id)!
+        lotes.push({ data: v.data_validade, quantidade: r.quantidade }); v.quantidade -= r.quantidade
+      }
+    }
+
     if (item.tipo === 'saida') {
       const disp = item.local === 'cozinha' ? q.cozinha : q.atual - q.cozinha
       if (item.quantidade > disp) avisos.push(`${nomeLocal(item.local)} só tem ${Math.max(0, disp)} ${un}`)
-      if (controla) {
-        // Mesma regra do movimentacao_registrar: os lotes somam min(quantidade, total dos lotes).
-        const alvo = Math.min(item.quantidade, vals.reduce((s, v) => s + v.quantidade, 0))
-        const manuaisOk = !!item.lotes_remover
-          && item.lotes_remover.every((r) => r.quantidade > 0 && (vals.find((v) => v.id === r.validade_id)?.quantidade ?? 0) >= r.quantidade)
-          && item.lotes_remover.reduce((s, r) => s + r.quantidade, 0) === alvo
-        if (item.lotes_remover && !manuaisOk) {
-          lotesManuaisDescartados = true
-          avisos.push('Os lotes escolhidos não batem mais — voltou para o automático (vence primeiro sai primeiro)')
-        }
-        if (manuaisOk) {
-          for (const r of item.lotes_remover!) {
-            const v = vals.find((x) => x.id === r.validade_id)!
-            lotes.push({ data: v.data_validade, quantidade: r.quantidade }); v.quantidade -= r.quantidade
-          }
-        } else {
-          // FEFO: tira do que vence antes, espalhando por quantos lotes precisar.
-          let restante = item.quantidade
-          for (const v of vals) {
-            if (restante <= 0) break
-            const tira = Math.min(v.quantidade, restante)
-            if (tira > 0) { lotes.push({ data: v.data_validade, quantidade: tira }); v.quantidade -= tira; restante -= tira }
-          }
-        }
-      }
+      escolherLotes(item.local)
       q.atual -= item.quantidade
       if (item.local === 'cozinha') q.cozinha -= item.quantidade
     } else if (item.tipo === 'entrada') {
@@ -294,8 +294,18 @@ function analisar(
       q.atual += item.quantidade
       if (item.local === 'cozinha') q.cozinha += item.quantidade
     } else if (item.tipo === 'transferencia') {
+      const origem: Local = item.destino === 'cozinha' ? 'principal' : 'cozinha'
       const disp = item.destino === 'cozinha' ? q.atual - q.cozinha : q.cozinha
-      if (item.quantidade > disp) avisos.push(`${nomeLocal(item.destino === 'cozinha' ? 'principal' : 'cozinha')} só tem ${Math.max(0, disp)} ${un}`)
+      if (item.quantidade > disp) avisos.push(`${nomeLocal(origem)} só tem ${Math.max(0, disp)} ${un}`)
+      const antes = lotes.length
+      escolherLotes(origem)
+      // Os lotes levados passam a estar no destino (para os próximos itens da lista)
+      for (const l of lotes.slice(antes)) {
+        const igual = vals.find((v) => v.data_validade === l.data && v.local === item.destino)
+        if (igual) igual.quantidade += l.quantidade
+        else vals.push({ id: `sim-${item.key}-${l.data}`, produto_id: produto.produto_id, data_validade: l.data, quantidade: l.quantidade, local: item.destino })
+      }
+      vals.sort((a, b) => a.data_validade.localeCompare(b.data_validade))
       q.cozinha += item.destino === 'cozinha' ? item.quantidade : -item.quantidade
     }
     const aviso = avisos.length ? avisos.join(' · ') : null
@@ -442,8 +452,9 @@ export default function LancamentoRapido() {
         destino: i.destino,
         // Formato do p_lotes_add (a soma já foi conferida — senão o item estaria pendente).
         lotes_add: i.tipo === 'entrada' ? (controla ? i.lotes_add.filter((l) => l.quantidade > 0) : []) : undefined,
-        // undefined = o servidor escolhe por FEFO com os lotes de agora (também quando os escolhidos não batem mais).
-        lotes_remover: i.tipo === 'saida' && controla && i.lotes_remover && !analises[idx].lotesManuaisDescartados ? i.lotes_remover : undefined,
+        // Saída/transferência: os lotes escolhidos (o item só fica completo quando batem).
+        lotes_remover: i.tipo !== 'entrada' && controla && i.lotes_remover && !analises[idx].lotesManuaisDescartados ? i.lotes_remover : undefined,
+        fora_da_ordem: i.tipo !== 'entrada' ? i.fora_da_ordem ?? null : null,
       }
     })
     // O que foi digitado (cada frase uma vez, na ordem) — só para o histórico.
@@ -496,8 +507,8 @@ export default function LancamentoRapido() {
         novo.lotes_add = lotesComQuantidade(atual.lotes_add, atual.quantidade, novo.quantidade)
       }
       // Mudou o que define a saída → os lotes escolhidos à mão não valem mais.
-      if (novo.tipo !== atual.tipo || novo.produto_id !== atual.produto_id || novo.quantidade !== atual.quantidade || novo.local !== atual.local) {
-        if (!('lotes_remover' in mudanca)) novo.lotes_remover = null
+      if (novo.tipo !== atual.tipo || novo.produto_id !== atual.produto_id || novo.quantidade !== atual.quantidade || novo.local !== atual.local || novo.destino !== atual.destino) {
+        if (!('lotes_remover' in mudanca)) { novo.lotes_remover = null; novo.fora_da_ordem = null }
       }
       return { ...prev, item: novo }
     })
@@ -506,7 +517,7 @@ export default function LancamentoRapido() {
     if (!editor) return
     const it = { ...editor.item, candidatos: editor.item.produto_id ? [] : editor.item.candidatos, erro: undefined }
     if (it.tipo !== 'entrada') it.lotes_add = []
-    if (it.tipo !== 'saida') it.lotes_remover = null
+    if (it.tipo === 'entrada') { it.lotes_remover = null; it.fora_da_ordem = null }
     const original = lista.find((i) => i.key === it.key)
     if (original?.termo && it.produto_id && it.produto_id !== original.produto_id) lembrarEscolha(original.termo, it.produto_id)
     setLista((prev) => editor.novo ? [...prev, it] : prev.map((i) => i.key === it.key ? it : i))
@@ -615,8 +626,8 @@ export default function LancamentoRapido() {
             onRemover={() => remover(item.key)}
             onTipo={(tipo) => atualizar(item.key, mudancaTipo(item, tipo))}
             onTrocarLugar={() => atualizar(item.key, item.tipo === 'transferencia'
-              ? { destino: item.destino === 'cozinha' ? 'principal' : 'cozinha', local: item.destino }
-              : { local: item.local === 'cozinha' ? 'principal' : 'cozinha', lotes_remover: null })}
+              ? { destino: item.destino === 'cozinha' ? 'principal' : 'cozinha', local: item.destino, lotes_remover: null, fora_da_ordem: null }
+              : { local: item.local === 'cozinha' ? 'principal' : 'cozinha', lotes_remover: null, fora_da_ordem: null })}
             onProduto={(pid) => escolherProduto(item, pid)}
             onValidade={(data) => atualizar(item.key, { lotes_add: data ? [{ data_validade: data, quantidade: item.quantidade }] : [] })}
             onLotes={() => setLotesDe({ key: item.key })}
@@ -721,7 +732,7 @@ export default function LancamentoRapido() {
         const idx = doEditor ? -1 : lista.findIndex((i) => i.key === lotesDe.key)
         const item = doEditor ? editor?.item : lista[idx]
         const analise = doEditor ? analiseEditor : analises[idx]
-        if (!item || !analise?.produto || !analise.controla || (item.tipo !== 'saida' && item.tipo !== 'entrada')) return null
+        if (!item || !analise?.produto || !analise.controla || !item.tipo) return null
         if (!Number.isInteger(item.quantidade) || item.quantidade < 1) return null
         const aplicar = (m: Partial<ItemLista>) => doEditor ? mudarRascunho(m) : atualizar(item.key, m)
         return (
@@ -729,18 +740,19 @@ export default function LancamentoRapido() {
             key={`${item.key}-${item.tipo}-${item.quantidade}`}
             produtoNome={analise.produto.produtos?.nome ?? 'Produto'}
             unidade={analise.produto.produtos?.unidade ?? 'un'}
-            delta={item.tipo === 'saida' ? -item.quantidade : item.quantidade}
+            delta={item.tipo === 'entrada' ? item.quantidade : -item.quantidade}
             validades={analise.validadesAntes}
             exigirData
+            titulo={item.tipo === 'transferencia' ? `Vai para ${item.destino === 'cozinha' ? 'a cozinha' : 'o principal'} — qual validade você levou?` : undefined}
             lotesIniciaisAdd={item.tipo === 'entrada' ? item.lotes_add : undefined}
-            lotesIniciaisRemover={item.tipo === 'saida' && item.lotes_remover && !analise.lotesManuaisDescartados ? item.lotes_remover : undefined}
+            lotesIniciaisRemover={item.tipo !== 'entrada' && item.lotes_remover && !analise.lotesManuaisDescartados ? item.lotes_remover : undefined}
             textoAdicionar="+ outra validade"
-            textoConfirmar={item.tipo === 'saida' ? 'Usar estes lotes' : 'Usar estas validades'}
+            textoConfirmar={item.tipo === 'entrada' ? 'Usar estas validades' : 'Usar estes lotes'}
             salvando={false}
             feedback={null}
             onVoltar={() => setLotesDe(null)}
-            onConfirmar={(lotesAdd, lotesRemover) => {
-              aplicar(item.tipo === 'saida' ? { lotes_remover: lotesRemover } : { lotes_add: lotesAdd })
+            onConfirmar={(lotesAdd, lotesRemover, foraDaOrdem) => {
+              aplicar(item.tipo === 'entrada' ? { lotes_add: lotesAdd } : { lotes_remover: lotesRemover, fora_da_ordem: foraDaOrdem ?? null })
               setLotesDe(null)
             }}
           />
@@ -838,7 +850,9 @@ function CardItem({ item, analise, perm, catalogo, onEditar, onRemover, onTipo, 
       {pend.includes('validade') && (
         <div>
           <p style={{ ...textoPend, color: AMARELO }}>{textoValidade(item, analise.faltaValidade, un || 'un')}</p>
-          {item.lotes_add.length === 0 ? (
+          {item.tipo !== 'entrada' ? (
+            <button type="button" onClick={onLotes} style={{ ...botaoEscolha, color: 'var(--accent-text)' }}>Escolher validade →</button>
+          ) : item.lotes_add.length === 0 ? (
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
               <CampoData value="" onChange={(valorData) => onValidade(valorData)} aria-label="Validade (a quantidade toda)" style={{ ...campo, width: 'auto', flex: '1 1 160px', maxWidth: 220 }} />
               <button type="button" onClick={onLotes} style={{ ...botaoLink, color: 'var(--accent-text)' }}>+ outra validade</button>
@@ -1075,13 +1089,14 @@ function EditorItem({ item, novo, analise, perm, catalogo, onMudar, onSalvar, on
         </div>
       )}
 
-      {item.tipo === 'saida' && produto && analise.temLotes && (
+      {(item.tipo === 'saida' || item.tipo === 'transferencia') && produto && analise.temLotes && (
         <div>
-          <label style={rotulo}>Lotes {item.lotes_remover && !analise.lotesManuaisDescartados ? '(escolhidos)' : '(o que vence primeiro sai primeiro)'}</label>
+          <label style={rotulo}>Validade {item.tipo === 'saida' ? 'que saiu' : 'que foi levada'}</label>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
             {analise.lotes.length ? analise.lotes.map((l, i) => <Chip key={i}>{formatarData(l.data, false)} · {l.quantidade}</Chip>)
-              : <span style={{ color: D.text2, fontSize: 12 }}>sem lote disponível</span>}
-            {item.lotes_remover && <button type="button" onClick={() => onMudar({ lotes_remover: null })} style={{ ...botaoLink, color: D.text2 }}>voltar ao automático</button>}
+              : <span style={{ color: analise.pendencias.includes('validade') ? AMARELO : D.text2, fontSize: 12, fontWeight: 700 }}>
+                  {analise.pendencias.includes('validade') ? 'falta escolher' : 'sem lote neste lugar'}
+                </span>}
           </div>
           <button type="button" onClick={onEscolherLotes} disabled={!podeSalvar} style={{ ...botaoLink, color: 'var(--accent-text)', marginTop: 8, padding: 0 }}>
             Escolher lotes →

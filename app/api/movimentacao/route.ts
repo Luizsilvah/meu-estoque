@@ -6,6 +6,7 @@
 // falha no meio deixava qtd_atual diferente da soma dos lotes.
 import { createSupabaseAdmin, telaDeOrigem } from '@/app/lib/supabase-admin'
 import { exigirPermissao, usuarioLogado, perfilDe } from '@/app/lib/exigirPermissao'
+import { motivoForaDaOrdem } from '@/app/lib/foraDaOrdem'
 import { comIdempotencia, lancamentoRepetido, respostaRepetido } from '@/app/lib/idempotencia'
 
 type ResultadoMovimentacao = { qtd_atual: number; qtd_cozinha: number; qtd_base: number | null }
@@ -22,6 +23,8 @@ export async function POST(request: Request) {
     lotes_remover?: LoteRemover[]
     /** a pessoa já viu o aviso de lançamento repetido e confirmou */
     confirmar_repeticao?: boolean
+    /** saída: a pessoa pegou um lote que vence depois de outro do mesmo lugar e confirmou (data do que vence antes) */
+    fora_da_ordem?: string | null
     /** preço por unidade desta entrada — opcional, só admin */
     preco_unitario?: number | string | null
   }
@@ -54,7 +57,7 @@ export async function POST(request: Request) {
   // Mesmo envio não grava duas vezes (ver app/lib/idempotencia.ts)
   return comIdempotencia(request, 'movimentacao', user.id, async () => {
 
-  const supabase = createSupabaseAdmin({ usuarioId: user.id, origem: telaDeOrigem(request, 'movimentacao') })
+  const supabase = createSupabaseAdmin({ usuarioId: user.id, origem: telaDeOrigem(request, 'movimentacao'), motivo: motivoForaDaOrdem(body.fora_da_ordem) })
 
   // Mesma pessoa, mesmo produto e mesma quantidade há menos de 3 min: pergunta antes
   if (!confirmar_repeticao) {

@@ -1097,6 +1097,9 @@ function EstoqueContent() {
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <p style={{ fontSize: 14, fontWeight: 600, color: D.text }}>
                               {new Date(v.data_validade + 'T00:00:00').toLocaleDateString('pt-BR')}
+                              <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, color: D.text2 }}>
+                                {v.local === 'cozinha' ? 'Cozinha' : v.local === 'principal' ? 'Principal' : 'lugar não definido'}
+                              </span>
                             </p>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
                               {isEditingQtd ? (
@@ -1148,6 +1151,7 @@ function EstoqueContent() {
           unidade={form.unidade || editando.produtos?.unidade || 'un'}
           delta={ajusteQtd.delta}
           validades={validades}
+          preencherFefo
           titulo={ajusteQtd.delta > 0 ? 'Correção — em qual validade entra?' : 'Correção — de quais lotes sai?'}
           textoConfirmar="Salvar alterações"
           salvando={salvando}

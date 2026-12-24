@@ -150,12 +150,13 @@ function linhaSaldo(i: Item) {
 
 function descreverLote(l: Record<string, unknown>) {
   const acao = l.acao
-  if (acao === 'lote_adicionado') return `Lote ${texto(l.data_validade)} adicionado (${texto(l.quantidade)} un)`
-  if (acao === 'lote_removido') return `Lote ${texto(l.data_validade)} removido (${texto(l.quantidade)} un)`
+  const onde = l.local === 'cozinha' ? ' · cozinha' : l.local === 'principal' ? ' · principal' : ''
+  if (acao === 'lote_adicionado') return `Lote ${texto(l.data_validade)}${onde} adicionado (${texto(l.quantidade)} un)`
+  if (acao === 'lote_removido') return `Lote ${texto(l.data_validade)}${onde} removido (${texto(l.quantidade)} un)`
   const q = Array.isArray(l.quantidade) ? l.quantidade : []
   const d = Array.isArray(l.data_validade) ? l.data_validade : []
   if (d.length === 2 && d[0] !== d[1]) return `Lote ${texto(d[0])} → ${texto(d[1])}`
-  return `Lote ${texto(d[1] ?? d[0])}: ${texto(q[0])} → ${texto(q[1])} un`
+  return `Lote ${texto(d[1] ?? d[0])}${onde}: ${texto(q[0])} → ${texto(q[1])} un`
 }
 
 /** Texto do "Detalhes" (edições, lotes, motivo) — usado no Excel. */

@@ -29,7 +29,7 @@ type Produto = {
   produtos: { nome: string; unidade: string; foto_url: string | null; controla_validade?: boolean; preco_custo?: number | null; fornecedores: { nome: string } | null } | null
 }
 
-import { Validade, formatarDataCurta, badgeValidade, controlaValidade } from '@/app/lib/validades'
+import { Validade, formatarDataCurta, badgeValidade, controlaValidade, lotesDoLugar } from '@/app/lib/validades'
 import { postLancamento } from '@/app/lib/envioSeguro'
 import { contemBusca, mesmoNome } from '@/app/lib/busca'
 
@@ -155,12 +155,12 @@ export default function MovimentacaoTela({
   }
 
   // Grava quantidade + histórico + lotes numa chamada só (RPC movimentacao_registrar).
-  async function registrarMovimentacao(lotesAdd: LoteAdd[], lotesRemover: LoteRemover[]) {
+  async function registrarMovimentacao(lotesAdd: LoteAdd[], lotesRemover: LoteRemover[], foraDaOrdem?: string | null) {
     if (!modalLotes) return
     const { produto, tipo, quantidade: qtd, local, preco: precoUn } = modalLotes
     setSalvandoLotes(true); setFeedbackLotes(null)
     try {
-      const { res, json } = await postLancamento('/api/movimentacao', { produto_id: produto.produto_id, tipo, quantidade: qtd, local, lotes_add: lotesAdd, lotes_remover: lotesRemover, preco_unitario: tipo === 'entrada' ? precoUn : null })
+      const { res, json } = await postLancamento('/api/movimentacao', { produto_id: produto.produto_id, tipo, quantidade: qtd, local, lotes_add: lotesAdd, lotes_remover: lotesRemover, preco_unitario: tipo === 'entrada' ? precoUn : null, fora_da_ordem: foraDaOrdem ?? null })
       if (!res.ok || json.erro) { setFeedbackLotes({ msg: json.erro ?? 'Erro ao salvar', ok: false }); return }
       invalidarEstoqueCache()
       setItens((prev) => prev.map((item) =>
@@ -500,7 +500,7 @@ export default function MovimentacaoTela({
           produtoNome={modalLotes.produto.produtos?.nome ?? ''}
           unidade={modalLotes.produto.produtos?.unidade ?? 'un'}
           delta={modalLotes.tipo === 'entrada' ? modalLotes.quantidade : -modalLotes.quantidade}
-          validades={validadesPorProduto[modalLotes.produto.produto_id] ?? []}
+          validades={lotesDoLugar(validadesPorProduto[modalLotes.produto.produto_id] ?? [], modalLotes.local)}
           titulo={modalLotes.tipo === 'entrada' ? `Entrada${modalLotes.local === 'cozinha' ? ' na cozinha' : ''} — validade das unidades` : `Saída${modalLotes.local === 'cozinha' ? ' da cozinha' : ''} — de quais lotes?`}
           textoConfirmar={modalLotes.tipo === 'entrada' ? 'Registrar entrada' : 'Confirmar saída'}
           corConfirmar={modalLotes.tipo === 'entrada' ? '#10B981' : '#EF4444'}

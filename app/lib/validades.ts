@@ -1,4 +1,13 @@
-export type Validade = { id: string; produto_id: string; data_validade: string; quantidade: number }
+export type LocalLote = 'principal' | 'cozinha'
+/** local: lugar do lote; null = lote antigo, de antes de separar por lugar (vale para os dois). */
+export type Validade = { id: string; produto_id: string; data_validade: string; quantidade: number; local?: LocalLote | null }
+
+/** Lotes que podem sair/ser levados deste lugar: os do lugar e os sem lugar definido. */
+export function lotesDoLugar<T extends { local?: LocalLote | null }>(validades: T[], local: LocalLote): T[] {
+  return validades.filter((v) => v.local == null || v.local === local)
+}
+
+export const NOME_LUGAR: Record<LocalLote, string> = { principal: 'Principal', cozinha: 'Cozinha' }
 
 export function diasAteVencer(dataStr: string): number {
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0)

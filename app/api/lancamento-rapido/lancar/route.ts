@@ -12,10 +12,12 @@
 // "Histórico") com o status real de cada item. É best-effort: se a gravação
 // falhar, o lançamento já feito fica como está e a resposta sai normal.
 //
-// Saída sem lotes escolhidos à mão ("lotes_remover" ausente) usa FEFO calculado
-// aqui com os lotes atuais do banco — assim dois itens do mesmo produto na mesma
-// lista não tentam tirar do mesmo lote já consumido.
+// Saída e transferência: a pessoa escolhe de qual validade (lotes_remover, só
+// lotes do lugar de onde sai). Nada é escolhido sozinho: sem lotes_remover e com
+// lote no lugar, o item volta com "Escolha a validade". fora_da_ordem (pegou um
+// lote que vence depois e confirmou) vai como motivo para o Histórico.
 import { createSupabaseAdmin, telaDeOrigem } from '@/app/lib/supabase-admin'
+import { motivoForaDaOrdem } from '@/app/lib/foraDaOrdem'
 import { FUNCOES, podeAcessar } from '@/app/lib/permissoes'
 import type { ItemLog } from '@/app/lib/lancamentoRapidoLog'
 import { usuarioLogado, perfilDe } from '../../../lib/exigirPermissao'
@@ -34,6 +36,7 @@ type ItemBody = {
   destino?: unknown
   lotes_add?: unknown
   lotes_remover?: unknown
+  fora_da_ordem?: unknown
 }
 
 type Resultado = { key: string; ok: boolean; erro?: string }
@@ -95,7 +98,8 @@ async function lancar(request: Request, user: User) {
   if (itens.length > MAX_ITENS) return Response.json({ erro: `No máximo ${MAX_ITENS} itens por vez` }, { status: 400 })
 
   // Origem = tela que chamou (lancamento-rapido ou balcao), para o Histórico
-  const supabase = createSupabaseAdmin({ usuarioId: user.id, origem: telaDeOrigem(request, 'lancamento-rapido') })
+  const origem = telaDeOrigem(request, 'lancamento-rapido')
+  const supabase = createSupabaseAdmin({ usuarioId: user.id, origem })
 
   const perfil = await perfilDe(user)
   const usuarioNome = perfil?.nome ?? user.email?.split('@')[0] ?? null
@@ -141,12 +145,45 @@ async function lancar(request: Request, user: User) {
     const quantidade = inteiroPositivo(item.quantidade)
     if (quantidade == null) { falhar('Quantidade inválida'); continue }
 
+    // Pegou validade fora da ordem: este item grava com o motivo no Histórico
+    const motivo = motivoForaDaOrdem(item.fora_da_ordem)
+    const sb = motivo ? createSupabaseAdmin({ usuarioId: user.id, origem, motivo }) : supabase
+
+    // Lotes do lugar de onde sai (sem lugar definido também valem): se tem e a
+    // pessoa não escolheu, não adivinha.
+    async function temLoteNoLugar(lugar: 'principal' | 'cozinha'): Promise<boolean | null> {
+      const [{ data: prod, error: e1 }, { data: lotes, error: e2 }] = await Promise.all([
+        supabase.from('produtos').select('controla_validade').eq('id', produtoId as string).maybeSingle(),
+        supabase.from('validades').select('id').eq('produto_id', produtoId as string).gt('quantidade', 0).or(`local.is.null,local.eq.${lugar}`).limit(1),
+      ])
+      if (e1 || e2) return null
+      return (prod?.controla_validade ?? true) && (lotes?.length ?? 0) > 0
+    }
+    async function datasDosLotes(lotes: LoteRemover[]) {
+      if (!lotes.length) return
+      const { data: vals } = await supabase.from('validades').select('id, data_validade').in('id', lotes.map((l) => l.validade_id))
+      const dataPorId = new Map((vals ?? []).map((v) => [v.id as string, v.data_validade as string]))
+      log.lotes = lotes.flatMap((l) => dataPorId.has(l.validade_id) ? [{ data_validade: dataPorId.get(l.validade_id)!, quantidade: l.quantidade }] : [])
+    }
+
     try {
       if (tipo === 'transferencia') {
         const destino = item.destino === 'principal' ? 'principal' : item.destino === 'cozinha' ? 'cozinha' : null
         if (!destino) { falhar('Destino inválido'); continue }
-        const { error } = await supabase
-          .rpc('estoque_transferir', { p_produto_id: produtoId, p_quantidade: quantidade, p_direction: destino })
+        const origemLugar = destino === 'cozinha' ? 'principal' : 'cozinha'
+        let lotesTransf: LoteRemover[] | null = null
+        if (item.lotes_remover != null) {
+          const lidos = lerLotesRemover(item.lotes_remover)
+          if (typeof lidos === 'string') { falhar(lidos); continue }
+          lotesTransf = lidos
+          await datasDosLotes(lotesTransf)
+        } else {
+          const tem = await temLoteNoLugar(origemLugar)
+          if (tem == null) { falhar('Erro ao ler os lotes'); continue }
+          if (tem) { falhar('Escolha a validade que vai'); continue }
+        }
+        const { error } = await sb
+          .rpc('estoque_transferir', { p_produto_id: produtoId, p_quantidade: quantidade, p_direction: destino, p_lotes: lotesTransf })
           .single()
         if (error) { falhar(error.code === 'ESTK1' ? 'Produto não encontrado' : error.message); continue }
         acertar()
@@ -173,30 +210,15 @@ async function lancar(request: Request, user: User) {
         if (typeof lidos === 'string') { falhar(lidos); continue }
         lotesRemover = lidos
         // Datas só para o histórico (lido antes: o lote some quando zera).
-        if (lotesRemover.length) {
-          const { data: vals } = await supabase.from('validades').select('id, data_validade').in('id', lotesRemover.map((l) => l.validade_id))
-          const dataPorId = new Map((vals ?? []).map((v) => [v.id as string, v.data_validade as string]))
-          log.lotes = lotesRemover.flatMap((l) => dataPorId.has(l.validade_id) ? [{ data_validade: dataPorId.get(l.validade_id)!, quantidade: l.quantidade }] : [])
-        }
+        await datasDosLotes(lotesRemover)
       } else {
-        // FEFO com os lotes de agora (mesma regra do ModalLotes).
-        const { data: lotes, error } = await supabase
-          .from('validades').select('id, quantidade, data_validade').eq('produto_id', produtoId)
-          .order('data_validade', { ascending: true }).order('id', { ascending: true })
-        if (error) { falhar('Erro ao ler os lotes'); continue }
-        let restante = quantidade
-        for (const l of lotes ?? []) {
-          if (restante <= 0) break
-          const tira = Math.min(l.quantidade, restante)
-          if (tira > 0) {
-            lotesRemover.push({ validade_id: l.id, quantidade: tira })
-            log.lotes.push({ data_validade: l.data_validade, quantidade: tira })
-          }
-          restante -= tira
-        }
+        // Saída sem validade escolhida: só passa se não tem lote no lugar
+        const tem = await temLoteNoLugar(local)
+        if (tem == null) { falhar('Erro ao ler os lotes'); continue }
+        if (tem) { falhar('Escolha a validade que saiu'); continue }
       }
 
-      const { data, error } = await supabase
+      const { data, error } = await sb
         .rpc('movimentacao_registrar', {
           p_produto_id: produtoId,
           p_tipo: tipo,
