@@ -41,6 +41,7 @@ type ItemEstoque = {
 
 type Fornecedor = { id: string; nome: string }
 
+import CustoDoProduto from '@/app/components/CustoDoProduto'
 import { Validade, diasAteVencer, formatarDataCurta, controlaValidade } from '@/app/lib/validades'
 import { contemBusca } from '@/app/lib/busca'
 import CampoData from '@/app/components/ui/CampoData'
@@ -904,6 +905,11 @@ function EstoqueContent() {
                     <input type="number" min="0" step="0.01" style={inputStyle} placeholder="0,00"
                       value={form.preco_custo} onChange={(e) => setForm((f) => ({ ...f, preco_custo: e.target.value }))} />
                   </div>
+                )}
+
+                {/* Custo lote a lote (só admin, só produto já cadastrado) */}
+                {isAdmin && editando?.produto_id && (
+                  <CustoDoProduto produtoId={editando.produto_id} unidade={editando.produtos?.unidade} />
                 )}
 
                 {/* Controla validade — desligar com lotes pede confirmação; os lotes são apagados ao salvar */}

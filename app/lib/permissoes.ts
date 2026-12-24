@@ -55,6 +55,7 @@ export const FUNCOES: Funcao[] = [
   // Herda de Movimentação OU Transferência enquanto a chave não existir. A rota
   // de lançamento confere item a item a permissão do tipo (entrada/saída/transf.).
   { id: 'lancamento-rapido', href: '/lancamento-rapido', emoji: '⚡', nome: 'Lançamento rápido', grupo: 'Estoque', padrao: true, herdaDe: ['movimentacao', 'transferencia'], descricao: 'Anotar o dia e lançar tudo de uma vez' },
+  { id: 'precos',        href: '/precos',         emoji: '💲', nome: 'Preços',         grupo: 'Compras', padrao: false, somenteAdmin: true, descricao: 'O que subiu e o que baixou' },
   { id: 'nota',          href: '/nota',           emoji: '📷', nome: 'Lançar nota',    grupo: 'Compras', padrao: false, descricao: 'Dar entrada pela nota fiscal' },
   { id: 'equipe', href: '/admin/usuarios', emoji: '👥', nome: 'Equipe',  grupo: 'Equipe e chat', padrao: false, somenteAdmin: true, descricao: 'Usuários e permissões' },
   { id: 'codigos',       href: '/codigos',       emoji: '🔢', nome: 'Etiquetas',       grupo: 'Estoque', padrao: false, descricao: 'Gerenciar códigos de barras' },

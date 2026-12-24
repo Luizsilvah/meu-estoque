@@ -171,6 +171,7 @@ function detalhesEmTexto(i: Item): string {
   }
   const lotes = [...(i.operacao === 'validade' && i.detalhes ? [i.detalhes] : []), ...i.lotes]
   for (const l of lotes) partes.push(descreverLote(l))
+  if (i.detalhes?.preco_unitario != null) partes.push(`Preço: ${reais(Number(i.detalhes.preco_unitario))} cada`)
   if (typeof i.detalhes?.motivo === 'string') partes.push(`Motivo: ${i.detalhes.motivo}`)
   if (i.origem === 'importado') partes.push('Registro antigo (sem saldo anterior)')
   if (i.estornado_em) partes.push(`CANCELADA por ${i.estornado_por_nome ?? '—'} em ${diaHora(i.estornado_em)}`)
@@ -426,6 +427,7 @@ export default function Historico() {
               const loteProprio = i.operacao === 'validade' && i.detalhes ? [i.detalhes] : []
               const lotes = [...loteProprio, ...i.lotes]
               const motivo = typeof i.detalhes?.motivo === 'string' ? i.detalhes.motivo : null
+              const precoUn = i.detalhes?.preco_unitario != null ? Number(i.detalhes.preco_unitario) : null
               return (
                 <Card key={i.id} style={cancelada ? { opacity: 0.6 } : undefined}>
                   <button onClick={() => setAberto(estaAberto ? null : i.id)} aria-expanded={estaAberto} style={{
@@ -471,6 +473,7 @@ export default function Historico() {
                         </p>
                       ))}
                       {lotes.map((l, n) => <p key={n} style={{ margin: 0 }}>📅 {descreverLote(l)}</p>)}
+                      {precoUn != null && Number.isFinite(precoUn) && <p style={{ margin: 0 }}><b>Preço:</b> {reais(precoUn)} cada</p>}
                       {motivo && <p style={{ margin: 0 }}><b>Motivo:</b> {motivo}</p>}
                       {i.origem === 'importado' && (
                         <p style={{ margin: 0, color: D.text2 }}>Registro de antes do histórico completo: não guardava o saldo anterior.</p>
@@ -483,7 +486,7 @@ export default function Historico() {
                       {cancelamento && (
                         <p style={{ margin: 0, color: D.text2 }}>Este registro desfaz uma movimentação anterior (que aparece marcada como cancelada).</p>
                       )}
-                      {campos.length === 0 && lotes.length === 0 && !motivo && i.origem !== 'importado' && !cancelada && !cancelamento && (
+                      {campos.length === 0 && lotes.length === 0 && !motivo && precoUn == null && i.origem !== 'importado' && !cancelada && !cancelamento && (
                         <p style={{ margin: 0, color: D.text2 }}>Sem outros detalhes.</p>
                       )}
                       {i.produto_id && !produto && (

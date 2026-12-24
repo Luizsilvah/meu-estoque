@@ -26,7 +26,7 @@ type Produto = {
   qtd_base: number
   qtd_max: number
   qtd_cozinha: number
-  produtos: { nome: string; unidade: string; foto_url: string | null; controla_validade?: boolean; fornecedores: { nome: string } | null } | null
+  produtos: { nome: string; unidade: string; foto_url: string | null; controla_validade?: boolean; preco_custo?: number | null; fornecedores: { nome: string } | null } | null
 }
 
 import { Validade, formatarDataCurta, badgeValidade, controlaValidade } from '@/app/lib/validades'
@@ -35,7 +35,14 @@ import { contemBusca, mesmoNome } from '@/app/lib/busca'
 
 type Modal = { produto: Produto; tipo: 'entrada' | 'saida'; local: 'principal' | 'cozinha'; validade?: Validade } | null
 // Segundo passo: validades das unidades (entrada) ou lotes de onde sai (saída)
-type ModalLotesMov = { produto: Produto; tipo: 'entrada' | 'saida'; quantidade: number; local: 'principal' | 'cozinha' } | null
+type ModalLotesMov = { produto: Produto; tipo: 'entrada' | 'saida'; quantidade: number; local: 'principal' | 'cozinha'; preco: number | null } | null
+
+/** '1,35' / '1.35' → 1.35; vazio, zero ou inválido = null (preço é opcional) */
+function lerPreco(texto: string): number | null {
+  const n = Number(texto.trim().replace(',', '.'))
+  return texto.trim() !== '' && Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null
+}
+const reais = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 export type MovimentacaoRegistrada = { tipo: 'entrada' | 'saida'; produto_id: string; quantidade: number; local: 'principal' | 'cozinha' }
 
@@ -64,6 +71,12 @@ export default function MovimentacaoTela({
   const [modalLocalSaida, setModalLocalSaida] = useState<{ produto: Produto } | null>(null)
   const [localSelecionado, setLocalSelecionado] = useState<'principal' | 'cozinha'>('principal')
   const [quantidade, setQuantidade] = useState('')
+  // Preço por unidade da entrada — opcional e só para admin
+  const [preco, setPreco] = useState('')
+  const [isAdmin, setIsAdmin] = useState(false)
+  useEffect(() => {
+    fetch('/api/auth/me', { cache: 'no-store' }).then((r) => r.json()).then((j) => setIsAdmin(j.perfil === 'admin')).catch(() => {})
+  }, [])
   const [salvando, setSalvando] = useState(false)
   const [feedback, setFeedback] = useState<{ msg: string; ok: boolean } | null>(null)
   const [erro, setErro] = useState('')
@@ -120,7 +133,7 @@ export default function MovimentacaoTela({
     [itens, busca, fornecedorAtivo, soPedir])
 
   function abrirModal(produto: Produto, tipo: 'entrada' | 'saida', local: 'principal' | 'cozinha' = 'principal', validade?: Validade) {
-    setModal({ produto, tipo, local, validade }); setQuantidade('1'); setFeedback(null)
+    setModal({ produto, tipo, local, validade }); setQuantidade('1'); setPreco(''); setFeedback(null)
   }
 
   function fecharModal() { setModal(null); setQuantidade('') }
@@ -144,10 +157,10 @@ export default function MovimentacaoTela({
   // Grava quantidade + histórico + lotes numa chamada só (RPC movimentacao_registrar).
   async function registrarMovimentacao(lotesAdd: LoteAdd[], lotesRemover: LoteRemover[]) {
     if (!modalLotes) return
-    const { produto, tipo, quantidade: qtd, local } = modalLotes
+    const { produto, tipo, quantidade: qtd, local, preco: precoUn } = modalLotes
     setSalvandoLotes(true); setFeedbackLotes(null)
     try {
-      const { res, json } = await postLancamento('/api/movimentacao', { produto_id: produto.produto_id, tipo, quantidade: qtd, local, lotes_add: lotesAdd, lotes_remover: lotesRemover })
+      const { res, json } = await postLancamento('/api/movimentacao', { produto_id: produto.produto_id, tipo, quantidade: qtd, local, lotes_add: lotesAdd, lotes_remover: lotesRemover, preco_unitario: tipo === 'entrada' ? precoUn : null })
       if (!res.ok || json.erro) { setFeedbackLotes({ msg: json.erro ?? 'Erro ao salvar', ok: false }); return }
       invalidarEstoqueCache()
       setItens((prev) => prev.map((item) =>
@@ -171,10 +184,11 @@ export default function MovimentacaoTela({
 
   function voltarParaQuantidade() {
     if (!modalLotes) return
-    const { produto, tipo, local, quantidade: qtd } = modalLotes
+    const { produto, tipo, local, quantidade: qtd, preco: precoUn } = modalLotes
     setModalLotes(null)
     abrirModal(produto, tipo, local)
     setQuantidade(String(qtd))
+    if (precoUn != null) setPreco(String(precoUn).replace('.', ','))
   }
 
   useEffect(() => {
@@ -196,12 +210,13 @@ export default function MovimentacaoTela({
     // (entrada) ou distribui entre os lotes (saída), e aí grava tudo junto.
     const { produto, tipo, local } = modal
     const qtd = Math.floor(Number(quantidade))
+    const precoUn = tipo === 'entrada' && isAdmin ? lerPreco(preco) : null
 
     // Produto que não controla validade: grava direto, sem o passo de lotes.
     if (!controlaValidade(produto.produtos)) {
       setSalvando(true); setFeedback(null)
       try {
-        const { res, json } = await postLancamento('/api/movimentacao', { produto_id: produto.produto_id, tipo, quantidade: qtd, local, lotes_add: [], lotes_remover: [] })
+        const { res, json } = await postLancamento('/api/movimentacao', { produto_id: produto.produto_id, tipo, quantidade: qtd, local, lotes_add: [], lotes_remover: [], preco_unitario: precoUn })
         if (!res.ok || json.erro) { setFeedback({ msg: json.erro ?? 'Erro ao salvar', ok: false }); return }
         invalidarEstoqueCache()
         setItens((prev) => prev.map((item) =>
@@ -217,7 +232,7 @@ export default function MovimentacaoTela({
     }
 
     setFeedbackLotes(null)
-    setModalLotes({ produto, tipo, quantidade: qtd, local })
+    setModalLotes({ produto, tipo, quantidade: qtd, local, preco: precoUn })
     fecharModal()
   }
 
@@ -562,6 +577,29 @@ export default function MovimentacaoTela({
                 cor="#10B981"
               />
             )}
+
+            {/* Preço por unidade (opcional, só admin): fica guardado no lote desta entrada */}
+            {modal.tipo === 'entrada' && isAdmin && (() => {
+              const atual = modal.produto.produtos?.preco_custo ?? null
+              const novo = lerPreco(preco)
+              const dif = atual != null && novo != null ? novo - atual : null
+              return (
+                <div style={{ marginBottom: 14 }}>
+                  <label style={{ display: 'block', fontSize: 12, color: D.text2, fontWeight: 600, marginBottom: 6, marginLeft: 2 }}>
+                    Preço por {modal.produto.produtos?.unidade || 'unidade'} <span style={{ fontWeight: 500 }}>(opcional)</span>
+                  </label>
+                  <input type="text" inputMode="decimal" value={preco} onChange={(e) => setPreco(e.target.value.replace(/[^0-9.,]/g, ''))}
+                    onKeyDown={(e) => { if (e.key === 'Enter') salvar() }}
+                    placeholder={atual != null ? `Atual: ${reais(atual)}` : 'R$ 0,00'}
+                    style={{ width: '100%', border: `1px solid ${D.border}`, borderRadius: 14, padding: '10px 12px', fontSize: 16, color: D.text, background: D.input, outline: 'none', boxSizing: 'border-box' }} />
+                  {dif != null && Math.abs(dif) >= 0.005 && atual != null && (
+                    <p style={{ fontSize: 12, fontWeight: 700, margin: '6px 2px 0', color: dif > 0 ? '#EF4444' : '#10B981' }}>
+                      {dif > 0 ? 'Subiu' : 'Baixou'} {reais(Math.abs(dif))} ({dif > 0 ? '+' : '−'}{Math.abs((dif / atual) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%) — antes {reais(atual)}
+                    </p>
+                  )}
+                </div>
+              )
+            })()}
 
             {modal.tipo === 'saida' && qtdSaidaExcedida && (
               <p style={{ fontSize: 12, color: '#EF4444', fontWeight: 600, marginBottom: 8, textAlign: 'center' }}>

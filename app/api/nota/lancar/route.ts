@@ -77,6 +77,11 @@ function dataNoPassado(dataStr: string): boolean {
   return dataStr < ontem.toISOString().slice(0, 10)
 }
 
+function precoDoItem(item: { preco_unitario?: number | string | null }): number | null {
+  const n = item.preco_unitario != null && item.preco_unitario !== '' ? Number(item.preco_unitario) : NaN
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null
+}
+
 export async function POST(req: Request) {
   const user = await usuarioLogado()
   if (!user) return Response.json({ erro: 'Não autenticado' }, { status: 401 })
@@ -213,6 +218,8 @@ async function lancarNota(req: Request, user: User) {
           p_usuario_id: user.id,
           p_usuario_nome: usuario_nome,
           p_lotes: lotesParaRpc,
+          // Preço desta compra vai para o lote (e para o custo médio). Sem preço = null.
+          p_preco_unitario: precoDoItem(item),
         })
         .single<{ produto_id: string }>()
       if (erroRpc || !resultado) throw new Error(erroRpc?.message ?? 'Erro ao lançar item')

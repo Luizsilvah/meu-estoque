@@ -20,9 +20,9 @@ export async function GET() {
 
   // Busca estoque, validades próximas, a previsão de compra e a contagem de
   // validades divergentes (views no banco) em paralelo para economizar tempo
-  const [{ data: estoque, error: erroEstoque }, { data: validades, error: erroVal }, { data: previsaoCompras }, { count: countDivergentes, error: erroDivergentes }] =
+  const [{ data: estoque, error: erroEstoque }, { data: validades, error: erroVal }, { data: previsaoCompras }, { count: countDivergentes, error: erroDivergentes }, { data: lotesComPreco }] =
     await Promise.all([
-      admin.from('estoque').select('produto_id, qtd_atual, qtd_base, qtd_max, produtos(nome, preco_custo, controla_validade)'),
+      admin.from('estoque').select('produto_id, qtd_atual, qtd_base, qtd_max, custo_medio, produtos(nome, preco_custo, controla_validade)'),
       admin
         .from('validades')
         .select('data_validade, produto_id, produtos(nome)')
@@ -33,6 +33,8 @@ export async function GET() {
         .from('vw_validades_divergentes')
         .select('produto_id', { count: 'exact', head: true })
         .in('tipo', ['SOBRA_VALIDADE', 'FALTA_VALIDADE']),
+      // Valor do estoque lote a lote (cada lote com o preço que custou)
+      admin.from('validades').select('produto_id, quantidade, preco_unitario').gt('quantidade', 0),
     ])
 
   // null (card mostra —) se a view ainda não existir no banco, em vez de derrubar o dashboard
@@ -102,10 +104,32 @@ export async function GET() {
     })
     .sort((a, b) => a.dias - b.dias)
 
-  // Valor total do estoque = soma(qtd_atual × preco_custo) para produtos com preço cadastrado
+  // Valor total do estoque: lote com preço = quantidade × preço daquele lote;
+  // o resto (lote sem preço, unidades sem lote) = preço de custo atual; produto
+  // sem validade = custo médio das entradas. Sem preço nenhum, fica de fora.
+  const lotesPorProduto = new Map<string, { quantidade: number; preco: number | null }[]>()
+  for (const l of lotesComPreco ?? []) {
+    const lista = lotesPorProduto.get(l.produto_id as string) ?? []
+    lista.push({ quantidade: Number(l.quantidade) || 0, preco: l.preco_unitario == null ? null : Number(l.preco_unitario) })
+    lotesPorProduto.set(l.produto_id as string, lista)
+  }
   const valorEstoque = (estoque ?? []).reduce((soma, item) => {
-    const preco = (item.produtos as any)?.preco_custo ?? null
-    return preco != null ? soma + item.qtd_atual * preco : soma
+    const prod = item.produtos as { preco_custo?: number | null; controla_validade?: boolean | null } | null
+    const precoCusto = prod?.preco_custo != null ? Number(prod.preco_custo) : null
+    const qtd = Number(item.qtd_atual) || 0
+    if (prod?.controla_validade === false) {
+      const medio = (item as { custo_medio?: number | null }).custo_medio
+      const preco = medio != null ? Number(medio) : precoCusto
+      return preco != null ? soma + qtd * preco : soma
+    }
+    let parcial = 0, emLote = 0
+    for (const l of lotesPorProduto.get(item.produto_id) ?? []) {
+      emLote += l.quantidade
+      const preco = l.preco ?? precoCusto
+      if (preco != null) parcial += l.quantidade * preco
+    }
+    if (precoCusto != null && qtd > emLote) parcial += (qtd - emLote) * precoCusto
+    return soma + parcial
   }, 0)
 
   // Tela inicial é de todos, mas os valores em R$ não: ≈ compra de quinta só

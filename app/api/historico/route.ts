@@ -107,9 +107,15 @@ export async function GET(request: Request) {
   const admin = user ? await temPermissao(user, 'admin') : false
 
   const resposta = itens.map((i) => {
-    const detalhes = i.detalhes && !admin && 'preco_custo' in i.detalhes
+    let detalhes = i.detalhes && !admin && 'preco_custo' in i.detalhes
       ? { ...i.detalhes, preco_custo: 'alterado' }
       : i.detalhes
+    // Preço pago na entrada também é só para admin
+    if (detalhes && !admin && 'preco_unitario' in detalhes) {
+      const { preco_unitario: _omitido, ...resto } = detalhes
+      void _omitido
+      detalhes = Object.keys(resto).length ? resto : null
+    }
     // Mesma regra da função historico_estornar (o banco confere de novo)
     const pode_cancelar = !!user
       && ['entrada', 'saida', 'transferencia'].includes(i.operacao)

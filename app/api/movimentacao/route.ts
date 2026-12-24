@@ -22,6 +22,8 @@ export async function POST(request: Request) {
     lotes_remover?: LoteRemover[]
     /** a pessoa já viu o aviso de lançamento repetido e confirmou */
     confirmar_repeticao?: boolean
+    /** preço por unidade desta entrada — opcional, só admin */
+    preco_unitario?: number | string | null
   }
   try {
     body = await request.json()
@@ -30,6 +32,10 @@ export async function POST(request: Request) {
   }
 
   const { produto_id, tipo, quantidade, local, lotes_add, lotes_remover, confirmar_repeticao } = body
+  // Preço é opcional: vazio, zero ou inválido = sem preço (nunca bloqueia a entrada)
+  const precoBruto = body.preco_unitario != null && body.preco_unitario !== '' ? Number(String(body.preco_unitario).replace(',', '.')) : null
+  const precoInformado = tipo === 'entrada' && precoBruto != null && Number.isFinite(precoBruto) && precoBruto > 0
+    ? Math.round(precoBruto * 100) / 100 : null
 
   // Validação dos campos obrigatórios
   if (!produto_id || !tipo || !quantidade || quantidade <= 0) {
@@ -64,6 +70,8 @@ export async function POST(request: Request) {
   // Busca o nome amigável do perfil; usa email como fallback
   const perfil = await perfilDe(user)
   const usuario_nome = perfil?.nome ?? user.email?.split('@')[0] ?? null
+  // Preço de custo é coisa do admin (os outros nem veem o preço)
+  const preco = perfil?.perfil === 'admin' ? precoInformado : null
 
   // Validade obrigatória: entrada de produto que controla validade tem que
   // trazer lotes somando a quantidade (mesma regra/mensagens do MOV03 em
@@ -95,6 +103,7 @@ export async function POST(request: Request) {
       p_lotes_remover: Array.isArray(lotes_remover) ? lotes_remover : [],
       p_usuario_id: user.id,
       p_usuario_nome: usuario_nome,
+      ...(preco != null ? { p_preco_unitario: preco } : {}),
     })
     .single<ResultadoMovimentacao>()
 
@@ -108,6 +117,19 @@ export async function POST(request: Request) {
   }
 
   const { qtd_atual: novaQtd, qtd_cozinha: novaQtdCozinha, qtd_base: qtdBase } = resultado
+
+  // Entrada com preço: vira o preço de custo do produto (o gatilho grava antes → depois
+  // em precos_historico). Não passa por cima de um preço de nota com data mais nova.
+  if (preco != null) {
+    try {
+      const hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)
+      const { data: atual } = await supabase.from('produtos').select('preco_custo_data').eq('id', produto_id).single()
+      const dataAtual = (atual?.preco_custo_data as string | null) ?? null
+      if (!dataAtual || dataAtual <= hoje) {
+        await supabase.from('produtos').update({ preco_custo: preco, preco_custo_data: hoje }).eq('id', produto_id)
+      }
+    } catch { /* preço é extra: a entrada já foi registrada */ }
+  }
 
   // Dispara push se saída levou o estoque ao mínimo ou abaixo
   if (tipo === 'saida' && novaQtd <= (qtdBase ?? 0)) {
