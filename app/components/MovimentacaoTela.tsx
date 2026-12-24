@@ -353,7 +353,10 @@ export default function MovimentacaoTela({
             const validades = validadesPorProduto[item.produto_id] ?? []
             const badge = badgeValidade(validades)
             const valSorted = [...validades].sort((a, b) => a.data_validade.localeCompare(b.data_validade))
-            const valTexto = valSorted.map((v) => `${formatarDataCurta(v.data_validade)} (${v.quantidade}un)`).join(' · ')
+            // Mesma validade em lugares diferentes (principal/cozinha) aparece uma vez só, somada
+            const porData = new Map<string, number>()
+            for (const v of valSorted) porData.set(v.data_validade, (porData.get(v.data_validade) ?? 0) + v.quantidade)
+            const valTexto = [...porData].map(([d, q]) => `${formatarDataCurta(d)} (${q}un)`).join(' · ')
             const qtdCozinha = item.qtd_cozinha ?? 0
 
             return (

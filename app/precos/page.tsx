@@ -32,7 +32,8 @@ function resumir(lista: MudancaPreco[]): Resumo[] {
   for (const [, ms] of por) {
     // ms vem da mais nova para a mais antiga
     const nova = ms[0], velha = ms[ms.length - 1]
-    const antes = velha.preco_anterior, agora = nova.preco_novo
+    // Sem preço anterior (primeira compra registrada) e com outras depois: compara com essa primeira
+    const antes = velha.preco_anterior ?? (ms.length > 1 ? velha.preco_novo : null), agora = nova.preco_novo
     const dif = antes != null && agora != null ? agora - antes : null
     out.push({
       produto_id: nova.produto_id, produto: nova.produto, unidade: nova.unidade, fornecedor: nova.fornecedor,
@@ -69,7 +70,8 @@ export default function PrecosPage() {
     let l = resumos.filter((r) => contemBusca([r.produto, r.fornecedor ?? ''].join(' '), busca))
     if (filtro === 'subiram') l = l.filter((r) => (r.dif ?? 0) > 0.004).sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0))
     else if (filtro === 'baixaram') l = l.filter((r) => (r.dif ?? 0) < -0.004).sort((a, b) => (a.pct ?? 0) - (b.pct ?? 0))
-    else l = [...l].sort((a, b) => b.ultima.localeCompare(a.ultima) || a.produto.localeCompare(b.produto))
+    // Todos: primeiro o que mudou de preço (mais recente em cima), depois o resto
+    else l = [...l].sort((a, b) => Number(Math.abs(b.dif ?? 0) >= 0.005) - Number(Math.abs(a.dif ?? 0) >= 0.005) || b.ultima.localeCompare(a.ultima) || a.produto.localeCompare(b.produto))
     return l
   }, [resumos, filtro, busca])
 
